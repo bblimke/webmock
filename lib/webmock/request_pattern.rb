@@ -431,16 +431,18 @@ module WebMock
     end
 
     def matches?(body, content_type = "", serialized_body = nil)
-      # Checked on the raw value, so body patterns used with mixed case
-      # multipart content types keep working as in earlier versions.
-      assert_non_multipart_body(content_type)
-
       if serialized_body
         case @pattern
         when String, Regexp, Hash, Array, WebMock::Matchers::HashArgumentMatcher, nil
           body = serialized_body
         end
       end
+
+      # WebMock can't parse a multipart body yet, or match one recorded
+      # without its content, as Net::HTTP's set_form is. Other patterns get
+      # the raw body. The check is on the raw content type, so hash patterns
+      # still match mixed case multipart content types, as before.
+      assert_non_multipart_body(content_type) if parses_body? || NilClass === body
 
       if (@pattern).is_a?(Hash)
         return true if @pattern.empty?
@@ -452,7 +454,8 @@ module WebMock
       else
         empty_string?(@pattern) && empty_string?(body) ||
           @pattern == body ||
-          @pattern === body
+          multipart_bytes_equal?(body, content_type) ||
+          pattern_matches?(body)
       end
     end
 
@@ -461,6 +464,34 @@ module WebMock
     end
 
     private
+
+    # A multipart body can hold a binary file, and its encoding can differ
+    # from the pattern's, so a string is compared with it as bytes. Multipart
+    # bodies didn't match any pattern before, so other bodies are compared
+    # as they were.
+    def multipart_bytes_equal?(body, content_type)
+      String === @pattern && String === body && multipart?(content_type) && @pattern.b == body.b
+    end
+
+    # Ruby can't match a regexp against a body that isn't valid in its
+    # encoding, or a regexp with non ASCII text against binary bytes, as in
+    # a multipart upload of a binary file. Such a body is matched as bytes
+    # by a regexp for bytes, and otherwise as UTF-8 text with the invalid
+    # bytes replaced, which keeps the text around them, such as a filename.
+    def pattern_matches?(body)
+      @pattern === body
+    rescue ArgumentError, Encoding::CompatibilityError
+      raise unless Regexp === @pattern && String === body &&
+        (!body.valid_encoding? || body.encoding == Encoding::BINARY)
+
+      text = body.b
+      text = text.force_encoding(Encoding::UTF_8).scrub unless @pattern.encoding == Encoding::BINARY
+      begin
+        @pattern === text
+      rescue Encoding::CompatibilityError
+        false
+      end
+    end
 
     def body_as_hash(body, content_type)
       return if body.nil?
@@ -480,8 +511,14 @@ module WebMock
       nil
     end
 
+    # Checked on the raw value, as in earlier versions, so mixed case
+    # content types aren't multipart here.
+    def multipart?(content_type)
+      content_type =~ %r{^multipart/form-data}
+    end
+
     def assert_non_multipart_body(content_type)
-      if content_type =~ %r{^multipart/form-data}
+      if multipart?(content_type)
         raise ArgumentError.new("WebMock does not support matching body for multipart/form-data requests yet :(")
       end
     end

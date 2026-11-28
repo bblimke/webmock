@@ -1,4 +1,5 @@
 require 'spec_helper'
+require 'tmpdir'
 require 'acceptance/webmock_shared'
 require 'ostruct'
 
@@ -21,6 +22,17 @@ describe "HTTPClient", if: !(RUBY_PLATFORM =~ /java/) do
     expect {
       HTTPClient.new.post_content('www.example.com', type: 'image', file: File.new('spec/fixtures/test.txt'))
     }.to raise_error(ArgumentError, "WebMock does not support matching body for multipart/form-data requests yet :(")
+  end
+
+  it "should match a regexp against the raw body of a multipart request, also with a binary file" do
+    stub_request(:post, 'www.example.com').with(body: /filename="upload\.bin"/).to_return(body: "uploaded")
+
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "upload.bin")
+      File.binwrite(path, "\xFF\xFE\x00binary".b)
+      response = File.open(path, "rb") { |file| HTTPClient.new.post('www.example.com', body: {file: file}) }
+      expect(response.body).to eq("uploaded")
+    end
   end
 
   it "should yield block on response if block provided" do

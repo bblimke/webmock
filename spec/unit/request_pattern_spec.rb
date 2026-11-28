@@ -995,14 +995,118 @@ describe WebMock::RequestPattern do
           not_to match(WebMock::RequestSignature.new(:post, "www.example.com", headers: {content_type: 'application/json'}))
       end
 
-      it "should raise an error for a multipart request" do
-        expect {
-          WebMock::RequestPattern.new(:post, "www.example.com", body: /filename=/).
-            matches?(WebMock::RequestSignature.new(:post, "www.example.com",
-              headers: {content_type: 'multipart/form-data; boundary=x'}, body: 'filename="a.txt"'))
-        }.to raise_error(ArgumentError, "WebMock does not support matching body for multipart/form-data requests yet :(")
+      describe "for a multipart request" do
+        let(:unsupported) { "WebMock does not support matching body for multipart/form-data requests yet :(" }
+
+        def pattern(body)
+          WebMock::RequestPattern.new(:post, "www.example.com", body: body)
+        end
+
+        def multipart_request(body = 'filename="a.txt"', content_type: 'multipart/form-data; boundary=x')
+          WebMock::RequestSignature.new(:post, "www.example.com", headers: {content_type: content_type}, body: body)
+        end
+
+        it "should match a regexp or a string against the raw body" do
+          expect(pattern(/filename="a/)).to match(multipart_request)
+          expect(pattern('filename="a.txt"')).to match(multipart_request)
+          expect(pattern(/filename="b/)).not_to match(multipart_request)
+          expect(pattern('filename="b.txt"')).not_to match(multipart_request)
+        end
+
+        it "should give a lambda the raw body" do
+          bodies = []
+          expect(pattern(->(body) { bodies << body })).to match(multipart_request)
+          expect(bodies).to eq(['filename="a.txt"'])
+        end
+
+        it "should raise an error when the body wasn't recorded, as for Net::HTTP's set_form" do
+          ['', nil, /x/].each do |body|
+            expect { pattern(body).matches?(multipart_request(nil)) }.to raise_error(ArgumentError, unsupported)
+          end
+        end
+
+        it "should match a regexp against a body that isn't valid UTF-8, such as a binary file" do
+          request = multipart_request("filename=\"caf\u00e9.pdf\"\r\n\r\n\xFF\xFE".dup.force_encoding(Encoding::UTF_8))
+          [/filename="caf/, /filename="caf/u, Regexp.new("caf\u00e9\\.pdf")].each do |regexp|
+            expect(pattern(regexp)).to match(request)
+          end
+          expect(pattern(/filename="b\.pdf"/)).not_to match(request)
+        end
+
+        it "should match a regexp with non ASCII text, or one for UTF-8, against a binary body" do
+          request = multipart_request("filename=\"caf\u00e9.pdf\"\r\n\r\n\xFF\xFE".b)
+          [/filename="caf/u, Regexp.new("caf\u00e9\\.pdf")].each do |regexp|
+            expect(pattern(regexp)).to match(request)
+          end
+        end
+
+        it "should match a regexp for bytes against a body that isn't valid UTF-8" do
+          request = multipart_request("a\xFF\xD8".dup.force_encoding(Encoding::UTF_8))
+          expect(pattern(Regexp.new("\xFF\xD8".b, Regexp::NOENCODING))).to match(request)
+        end
+
+        it "should compare a string with the body as bytes, whatever their encodings" do
+          body = "filename=\"caf\u00e9.txt\"\r\n\r\n\xFF".b
+          expect(pattern(body.dup.force_encoding(Encoding::UTF_8))).to match(multipart_request(body))
+          expect(pattern(body.dup.force_encoding(Encoding::UTF_8))).not_to match(multipart_request(body + "x"))
+        end
+
+        it "should match a regexp against the text, not the bytes, of a body that isn't valid UTF-8" do
+          request = multipart_request("\u00e9\xFF".dup.force_encoding(Encoding::UTF_8))
+          expect(pattern(/\A.{2}\z/)).to match(request)
+          expect(pattern(/\A.{3}\z/)).not_to match(request)
+        end
+
+        it "should use the === of a regexp subclass also on a body that isn't valid UTF-8" do
+          downcase_pattern = Class.new(Regexp) do
+            def ===(body)
+              super(body.downcase)
+            end
+          end
+          request = multipart_request("FILENAME=\"A.TXT\"\r\n\r\n\xFF".dup.force_encoding(Encoding::UTF_8))
+          expect(pattern(downcase_pattern.new('filename="a\.txt"'))).to match(request)
+        end
+
+        it "should use the === of a regexp subclass, as before" do
+          size_pattern = Class.new(Regexp) do
+            def ===(body)
+              body.bytesize == 2
+            end
+          end
+          request = multipart_request("a\xFF".dup.force_encoding(Encoding::UTF_8))
+          expect(pattern(size_pattern.new("never in the body"))).to match(request)
+        end
+
+        it "should not raise for a hash pattern with a mixed case content type, as earlier versions did" do
+          request = multipart_request('a=1', content_type: 'Multipart/Form-Data; boundary=x')
+          expect { pattern({"a" => "1"}).matches?(request) }.not_to raise_error
+        end
+
+        [{"a" => "1"}, {}, [{"a" => "1"}], WebMock::Matchers::HashIncludingMatcher.new("a" => "1")].each do |body|
+          it "should raise an error for a pattern that parses the body, such as #{body.inspect}" do
+            expect { pattern(body).matches?(multipart_request) }.to raise_error(ArgumentError, unsupported)
+          end
+        end
       end
 
+      it "should still compare a string with a body in another encoding as a string, outside multipart bodies" do
+        request = WebMock::RequestSignature.new(:post, "www.example.com", body: "caf\u00e9".b)
+        expect(WebMock::RequestPattern.new(:post, "www.example.com", body: "caf\u00e9")).not_to match(request)
+      end
+
+      it "should still raise for a regexp that can't be matched against a valid body in another encoding" do
+        request = WebMock::RequestSignature.new(:post, "www.example.com",
+          headers: {content_type: 'text/plain; charset=UTF-16LE'}, body: "\u4100".encode(Encoding::UTF_16LE))
+        expect { WebMock::RequestPattern.new(:post, "www.example.com", body: /A/).matches?(request) }.
+          to raise_error(Encoding::CompatibilityError)
+      end
+
+      it "should give a lambda a body that is a BasicObject, without calling methods on it" do
+        body = Class.new(BasicObject).new
+        request = WebMock::RequestSignature.new(:put, "www.example.com", body: body)
+        expect(WebMock::RequestPattern.new(:put, "www.example.com", body: ->(given) { given.equal?(body) })).
+          to match(request)
+      end
       it "should match a multipart request with a mixed case content type, as earlier versions did" do
         expect(WebMock::RequestPattern.new(:post, "www.example.com", body: /filename=/)).
           to match(WebMock::RequestSignature.new(:post, "www.example.com",

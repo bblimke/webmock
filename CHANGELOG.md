@@ -1,5 +1,13 @@
 # Changelog
 
+# Unreleased
+
+* Match string and regexp body patterns against multipart/form-data requests (#623)
+
+    Previously, any body pattern on a `multipart/form-data` request raised `ArgumentError: WebMock does not support matching body for multipart/form-data requests yet`, even one that needs no parsing, such as `with(body: /filename="report.pdf"/)`. A string or a regexp is now compared with the raw multipart body, also when it holds a binary file, a string as bytes, and a lambda is called with the body as for other requests. A hash, an array, `hash_including` or `hash_excluding` still raises when the request's content type is `multipart/form-data`, since WebMock doesn't parse multipart bodies yet.
+
+    Net::HTTP forms set with `set_form` are recorded without a body, so any body pattern still raises for them. Typhoeus and Curb give WebMock the form fields rather than the raw body, so a pattern for the raw body doesn't match their requests.
+
 # 4.0.0
 
 4.0 requires Ruby 3.0 or later. Its other changes fix behaviour that was wrong in 3.x, so a spec fails only if it passed because of one of them. A typical test suite needs no changes: a stub such as `stub_request(:get, url).to_return(body: "ok")` works as before, a request that sends `{id: 1}.to_json` still matches `with(body: {id: 1})`, and VCR records and replays as before.
