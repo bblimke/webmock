@@ -25,6 +25,11 @@ module WebMock
       rspec_argument_matcher_name(matcher) =~ /R?Spec::Mocks::ArgumentMatchers::Array(In|Ex)cludingMatcher/
     end
 
+    # WebMock's anything or RSpec's.
+    def any_arg_matcher?(matcher)
+      WebMock::Matchers::AnyArgMatcher === matcher || rSpecAnyArgMatcher?(matcher)
+    end
+
     # The class name of a possible RSpec matcher, or nil for values that
     # can't be one, which are most values in a pattern. A custom matcher can
     # be a BasicObject, which has no #class.
@@ -114,8 +119,12 @@ module WebMock
     def set_basic_auth_as_headers!(options)
       if basic_auth = options.delete('basic_auth')
         validate_basic_auth!(basic_auth)
-        options['headers'] ||= {}
-        options['headers']['Authorization'] = WebMock::Util::Headers.basic_auth_header(basic_auth[0],basic_auth[1])
+        headers = (options['headers'] ||= {})
+        if WebMock::Matchers::HashArgumentMatcher === headers || RSpecMatcherDetector.rSpecHashMatcher?(headers)
+          raise ArgumentError, "basic_auth can't be combined with headers given as hash_including or " \
+                               "hash_excluding. With hash_including, put the Authorization header in it instead."
+        end
+        headers['Authorization'] = WebMock::Util::Headers.basic_auth_header(basic_auth[0],basic_auth[1])
       end
     end
 
@@ -586,11 +595,23 @@ module WebMock
   end
 
   class HeadersPattern
+    include RSpecMatcherDetector
+
+    PLAIN_VALUES = [String, Symbol, Numeric, NilClass, TrueClass, FalseClass].freeze
+    private_constant :PLAIN_VALUES
+
     def initialize(pattern)
-      @pattern = WebMock::Util::Headers.normalize_headers(pattern) || {}
+      matcher = webmock_hash_matcher(pattern)
+      @pattern = if WebMock::Matchers::HashArgumentMatcher === matcher
+        matcher.class.new(normalize_matcher_headers(matcher))
+      else
+        WebMock::Util::Headers.normalize_headers(pattern) || {}
+      end
     end
 
     def matches?(headers)
+      return @pattern == (headers || {}) if hash_matcher?
+
       if empty_headers?(@pattern)
         empty_headers?(headers)
       else
@@ -603,14 +624,86 @@ module WebMock
     end
 
     def to_s
+      return matcher_to_s if hash_matcher?
+
       WebMock::Util::Headers.sorted_headers_string(@pattern)
     end
 
     def pp_to_s
+      return matcher_to_s if hash_matcher?
+
       WebMock::Util::Headers.pp_headers_string(@pattern)
     end
 
     private
+
+    def hash_matcher?
+      WebMock::Matchers::HashArgumentMatcher === @pattern
+    end
+
+    def expected_headers(matcher)
+      matcher.instance_variable_get(:@expected)
+    end
+
+    # The expected headers of hash_including or hash_excluding, with names
+    # normalized as for a plain hash, so they compare with the request's
+    # headers. Values compared as text are normalized as in a plain hash.
+    def normalize_matcher_headers(matcher)
+      expected_headers(matcher).each_with_object({}) do |(name, value), headers|
+        if Array === value && !value.all? { |element| text_value?(element) }
+          raise ArgumentError, "Headers given as hash_including or hash_excluding can't have " \
+                               "matchers in an array of values, as given for #{name}"
+        elsif Array === value || text_value?(value)
+          headers.update(WebMock::Util::Headers.normalize_headers(name => value))
+        else
+          headers[WebMock::Util::Headers.normalize_name(name)] = value
+        end
+      end
+    end
+
+    # Strings, symbols and numbers are compared as text, as in a plain hash,
+    # and so is any value that doesn't define its own ===, such as a URI or
+    # a Time. A regexp, a class, a range, a lambda or a matcher, which
+    # define ===, are compared with ===. A BasicObject can only be a custom
+    # matcher.
+    def text_value?(value)
+      return false unless ::Kernel === value
+      return true if PLAIN_VALUES.any? { |type| type === value }
+      return false if any_arg_matcher?(value)
+
+      ::Kernel.instance_method(:method).bind_call(value, :===).owner == ::Kernel
+    end
+
+    # A header given without a value is listed by name, as hash_including
+    # takes it. A matcher is shown by its description, or by inspect only
+    # for types whose inspect shows no state, since a matcher's inspect can
+    # include a value it saw in an earlier request, such as an
+    # Authorization header.
+    def matcher_to_s
+      name = WebMock::Matchers::HashIncludingMatcher === @pattern ? "hash_including" : "hash_excluding"
+      without_value, with_value = expected_headers(@pattern).partition { |_header, value| any_arg_matcher?(value) }
+      arguments = without_value.map { |header, _value| header.inspect }
+      if with_value.any? || without_value.empty?
+        arguments << "{#{with_value.map { |header, value| "#{header.inspect} => #{value_to_s(value)}" }.join(", ")}}"
+      end
+      "#{name}(#{arguments.join(", ")})"
+    end
+
+    def value_to_s(value)
+      return "a custom matcher" unless ::Kernel === value
+
+      described = begin
+        value.description if value.respond_to?(:description)
+      rescue StandardError, NotImplementedError
+        nil
+      end
+      return described if String === described
+
+      case value
+      when String, Array, Regexp, Module, Range, Proc then value.inspect
+      else "#<#{value.class.name || "custom matcher"}>"
+      end
+    end
 
     def empty_headers?(headers)
       headers.nil? || headers == {}

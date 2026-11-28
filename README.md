@@ -275,6 +275,18 @@ req.add_field('Accept', 'image/jpeg')
 Net::HTTP.start("www.example.com") {|http| http.request(req) }    # ===> Success
 ```
 
+### Matching headers with hash_including or hash_excluding
+
+A header given without a value matches any value.
+
+```ruby
+stub_request(:get, "www.example.com").
+  with(headers: hash_including("Authorization"))
+
+stub_request(:get, "www.example.com").
+  with(headers: hash_excluding("Authorization"))    # requests without an Authorization header
+```
+
 ### Matching requests against provided block
 
 ```ruby

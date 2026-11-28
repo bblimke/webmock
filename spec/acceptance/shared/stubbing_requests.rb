@@ -413,6 +413,19 @@ shared_examples_for "stubbing requests" do |*adapter_info|
         headers: {"a" => "b"}).status).to eq("200")
       end
 
+      it "should match requests if headers are declared with hash_including or hash_excluding" do
+        stub_request(:get, "www.example.com").
+          with(headers: hash_including("X-Custom" => "value")).to_return(body: "including")
+        stub_request(:get, "www.example.com").
+          with(headers: hash_excluding("Authorization")).to_return(body: "excluding")
+        expect(http_request(:get, "http://www.example.com/", headers: {"X-Other" => "1"}).body).to eq("excluding")
+        expect(http_request(:get, "http://www.example.com/",
+          headers: {"X-Custom" => "value", "Authorization" => "Bearer 1"}).body).to eq("including")
+        expect {
+          http_request(:get, "http://www.example.com/", headers: {"Authorization" => "Bearer 1"})
+        }.to raise_error(WebMock::NetConnectNotAllowedError)
+      end
+
       describe "when multiple headers with the same key are used" do
         it "should match requests if headers are the same" do
           stub_request(:get, "www.example.com").with(headers: {"a" => ["b", "c"]} )

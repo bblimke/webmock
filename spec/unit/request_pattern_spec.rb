@@ -1107,6 +1107,7 @@ describe WebMock::RequestPattern do
         expect(WebMock::RequestPattern.new(:put, "www.example.com", body: ->(given) { given.equal?(body) })).
           to match(request)
       end
+
       it "should match a multipart request with a mixed case content type, as earlier versions did" do
         expect(WebMock::RequestPattern.new(:post, "www.example.com", body: /filename=/)).
           to match(WebMock::RequestSignature.new(:post, "www.example.com",
@@ -1551,6 +1552,183 @@ describe WebMock::RequestPattern do
     it "should not match if pattern has specified headers but request has empty headers" do
       expect(WebMock::RequestPattern.new(:get, "www.example.com", headers: {'A'=>'a'})).
         not_to match(WebMock::RequestSignature.new(:get, "www.example.com", headers: {}))
+    end
+
+    describe "when headers are declared with hash_including or hash_excluding" do
+      def signature(headers)
+        WebMock::RequestSignature.new(:get, "www.example.com", headers: headers)
+      end
+
+      def pattern(headers)
+        WebMock::RequestPattern.new(:get, "www.example.com", headers: headers)
+      end
+
+      it "should match when the request has the given headers, with names in any form" do
+        expect(pattern(hash_including('custom_header' => 'value', content_length: 8888))).
+          to match(signature('Custom-Header' => 'value', 'Content-Length' => '8888', 'A' => 'a'))
+        expect(pattern(hash_including('Custom-Header' => 'value'))).not_to match(signature('Custom-Header' => 'other'))
+        expect(pattern(hash_including('Custom-Header' => 'value'))).not_to match(signature('A' => 'a'))
+      end
+
+      it "should match a header given without a value whatever its value is" do
+        expect(pattern(hash_including('Authorization'))).to match(signature('Authorization' => 'Bearer 1'))
+        expect(pattern(hash_including('Authorization'))).not_to match(signature('A' => 'a'))
+      end
+
+      it "should keep matchers as values" do
+        expect(pattern(hash_including('X-Token' => /\Aab/))).to match(signature('X-Token' => 'abc'))
+        expect(pattern(hash_including('X-Token' => /\Aab/))).not_to match(signature('X-Token' => 'cba'))
+      end
+
+      it "should match repeated headers given as an array, in any order" do
+        expect(pattern(hash_including('Accept' => ['b', 'a']))).to match(signature('Accept' => ['a', 'b']))
+      end
+
+      it "should match when the request doesn't have the excluded headers" do
+        expect(pattern(hash_excluding('Authorization'))).to match(signature('A' => 'a'))
+        expect(pattern(hash_excluding('Authorization'))).to match(signature(nil))
+        expect(pattern(hash_excluding('Authorization'))).not_to match(signature('Authorization' => 'Bearer 1'))
+        expect(pattern(hash_excluding('x_token' => 'abc'))).to match(signature('X-Token' => 'other'))
+        expect(pattern(hash_excluding('x_token' => 'abc'))).not_to match(signature('X-Token' => 'abc'))
+      end
+
+      it "should accept WebMock's own matchers" do
+        matcher = WebMock::Matchers::HashIncludingMatcher.new('custom_header' => 'value')
+        expect(pattern(matcher)).to match(signature('Custom-Header' => 'value'))
+      end
+
+      it "should describe itself with the matcher" do
+        expect(pattern(hash_including('x_token' => 'abc')).to_s).
+          to eq('GET http://www.example.com/ with headers hash_including({"X-Token" => "abc"})')
+        expect(pattern(hash_excluding('Authorization')).to_s).
+          to eq('GET http://www.example.com/ with headers hash_excluding("Authorization")')
+        expect(pattern(WebMock::API.hash_including('Authorization', 'X-Token' => /\Aab/)).to_s).
+          to eq('GET http://www.example.com/ with headers hash_including("Authorization", {"X-Token" => /\Aab/})')
+        expect(pattern(hash_including({})).to_s).to eq('GET http://www.example.com/ with headers hash_including({})')
+      end
+
+      it "should describe a matcher value without values it saw in earlier requests" do
+        request_pattern = pattern(hash_including('Authorization' => a_string_including('Bearer ')))
+        expect(request_pattern).to match(signature('Authorization' => 'Bearer secret'))
+        expect(request_pattern.to_s).to include('hash_including({"Authorization" => a string including "Bearer "})')
+        expect(request_pattern.to_s).not_to include('secret')
+      end
+
+      it "should show a matcher without a description by its class, without values it saw" do
+        matcher_class = Class.new do
+          include RSpec::Matchers::Composable
+
+          def self.name
+            "TokenMatcher"
+          end
+
+          def matches?(value)
+            @actual = value
+            value.start_with?("Bearer ")
+          end
+
+          def failure_message
+            "expected a bearer token"
+          end
+        end
+        request_pattern = pattern(hash_including('Authorization' => matcher_class.new))
+        expect(request_pattern).to match(signature('Authorization' => 'Bearer secret'))
+        expect(request_pattern.to_s).to include('hash_including({"Authorization" => #<TokenMatcher>})')
+      end
+
+      it "should compare strings, symbols, numbers, true, false and nil as text" do
+        expect(pattern(hash_including('X-Count' => 3, 'X-Mode' => :fast, 'X-Flag' => true))).
+          to match(signature('X-Count' => '3', 'X-Mode' => 'fast', 'X-Flag' => 'true'))
+      end
+
+      it "should compare values that don't define their own ===, such as a URI or a Time, as text" do
+        expect(pattern(hash_including('Location' => URI('https://example.org')))).
+          to match(signature('Location' => 'https://example.org'))
+        expect(pattern(hash_excluding('Location' => URI('https://example.org')))).
+          not_to match(signature('Location' => 'https://example.org'))
+        time = Time.utc(2026, 1, 2)
+        expect(pattern(hash_including('X-Time' => time))).to match(signature('X-Time' => time.to_s))
+        expect(pattern(hash_including('Accept' => double("type", to_s: "text/plain")))).
+          to match(signature('Accept' => 'text/plain'))
+      end
+
+      it "should compare values that define ===, such as a class, a range or a lambda, with ===" do
+        expect(pattern(hash_including('X-Id' => String))).to match(signature('X-Id' => 'abc'))
+        expect(pattern(hash_including('X-Size' => ('a'..'c')))).to match(signature('X-Size' => 'b'))
+        expect(pattern(hash_including('X-Size' => ('a'..'c')))).not_to match(signature('X-Size' => 'd'))
+        expect(pattern(hash_including('X-Token' => ->(value) { value.start_with?('ab') }))).
+          to match(signature('X-Token' => 'abc'))
+        expect(pattern(hash_excluding('X-Id' => String))).not_to match(signature('X-Id' => 'abc'))
+      end
+
+      it "should show a matcher whose description raises by its class" do
+        [NoMethodError, NotImplementedError].each do |error|
+          matcher_class = Class.new do
+            define_singleton_method(:name) { "BrokenDescription" }
+            define_method(:===) { |_value| true }
+            define_method(:description) { raise error }
+          end
+          expect(pattern(hash_including('X-Token' => matcher_class.new)).to_s).
+            to include('hash_including({"X-Token" => #<BrokenDescription>})')
+        end
+      end
+
+      it "should keep RSpec's argument matchers, such as kind_of, as matchers" do
+        expect(pattern(hash_including('X-Token' => kind_of(String)))).to match(signature('X-Token' => 'abc'))
+      end
+
+      it "should accept a custom matcher that is a BasicObject" do
+        matcher = Class.new(BasicObject) { def ===(value) value == 'v' end }.new
+        expect(pattern(hash_including('X-Token' => matcher))).to match(signature('X-Token' => 'v'))
+        expect(pattern(hash_including('X-Token' => matcher)).to_s).to include('"X-Token" => a custom matcher')
+      end
+
+      it "should raise a clear error for matchers in an array of values" do
+        expect { pattern(hash_including('Accept' => [/json/])) }.
+          to raise_error(ArgumentError, /can't have matchers in an array of values, as given for Accept/)
+      end
+
+      it "should raise a clear error when combined with basic_auth" do
+        expect {
+          WebMock::RequestPattern.new(:get, "www.example.com", headers: hash_including('A' => 'a'), basic_auth: ['user', 'pass'])
+        }.to raise_error(ArgumentError, /basic_auth can't be combined with headers given as hash_including or hash_excluding/)
+      end
+    end
+
+    describe "when headers are declared with a collection other than a hash" do
+      it "should combine with basic_auth, as before" do
+        collection_class = Class.new do
+          include Enumerable
+
+          def initialize(headers)
+            @headers = headers
+          end
+
+          def each(&block)
+            @headers.each(&block)
+          end
+
+          def []=(name, value)
+            @headers[name] = value
+          end
+        end
+        request_pattern = WebMock::RequestPattern.new(:get, "www.example.com",
+          headers: collection_class.new('X-Trace' => 'yes'), basic_auth: ['user', 'pass'])
+        expect(request_pattern).to match(WebMock::RequestSignature.new(:get, "www.example.com",
+          headers: {'X-Trace' => 'yes', 'Authorization' => 'Basic dXNlcjpwYXNz'}))
+      end
+
+      it "should accept a BasicObject collection, as before" do
+        basic_collection = Class.new(BasicObject) do
+          include ::Enumerable
+
+          def each
+            yield ['X-Token', 'v']
+          end
+        end
+        expect(WebMock::RequestPattern.new(:get, "www.example.com", headers: basic_collection.new)).
+          to match(WebMock::RequestSignature.new(:get, "www.example.com", headers: {'X-Token' => 'v'}))
+      end
     end
 
     it "should match if block given in pattern evaluates request to true" do

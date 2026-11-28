@@ -2,6 +2,12 @@
 
 # Unreleased
 
+* Match request headers declared with `hash_including` or `hash_excluding` (#942)
+
+    Previously, `with(headers: hash_including("Custom-Header" => "value"))` raised a `NoMethodError` from `WebMock::Util::Headers.normalize_headers`. Headers can now be declared with `hash_including` and `hash_excluding`, WebMock's or RSpec's, and header names are matched in any form, as in a plain hash. Strings, numbers and values that don't define their own `===`, such as a URI, are compared as text, as in a plain hash, and a regexp, a class, a range, a lambda or a matcher with `===`. A header given without a value matches any value, so `hash_including("Authorization")` matches a request with an Authorization header, and `hash_excluding("Authorization")` one without it.
+
+    Repeated headers can be given as an array of strings, not of matchers. `basic_auth` can't be combined with headers given this way, and raises `ArgumentError`. With `hash_including`, put the Authorization header in it instead.
+
 * Match string and regexp body patterns against multipart/form-data requests (#623)
 
     Previously, any body pattern on a `multipart/form-data` request raised `ArgumentError: WebMock does not support matching body for multipart/form-data requests yet`, even one that needs no parsing, such as `with(body: /filename="report.pdf"/)`. A string or a regexp is now compared with the raw multipart body, also when it holds a binary file, a string as bytes, and a lambda is called with the body as for other requests. A hash, an array, `hash_including` or `hash_excluding` still raises when the request's content type is `multipart/form-data`, since WebMock doesn't parse multipart bodies yet.
