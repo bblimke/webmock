@@ -1,6 +1,6 @@
 # Changelog
 
-# Unreleased
+# 4.1.0
 
 * Match request headers declared with `hash_including` or `hash_excluding` (#942)
 
