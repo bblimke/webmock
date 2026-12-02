@@ -2,17 +2,21 @@
 
 # 4.1.0
 
-* Match request headers declared with `hash_including` or `hash_excluding` (#942)
+* Match request headers with `hash_including` and `hash_excluding` (#942)
 
-    Previously, `with(headers: hash_including("Custom-Header" => "value"))` raised a `NoMethodError` from `WebMock::Util::Headers.normalize_headers`. Headers can now be declared with `hash_including` and `hash_excluding`, WebMock's or RSpec's, and header names are matched in any form, as in a plain hash. Strings, numbers and values that don't define their own `===`, such as a URI, are compared as text, as in a plain hash, and a regexp, a class, a range, a lambda or a matcher with `===`. A header given without a value matches any value, so `hash_including("Authorization")` matches a request with an Authorization header, and `hash_excluding("Authorization")` one without it.
+    `with(headers: hash_including("Authorization"))` now matches any request with an Authorization header. Use `hash_excluding("Authorization")` to match requests without that header. Both WebMock's and RSpec's matchers work here. Previously, using either matcher raised `NoMethodError`.
 
-    Repeated headers can be given as an array of strings, not of matchers. `basic_auth` can't be combined with headers given this way, and raises `ArgumentError`. With `hash_including`, put the Authorization header in it instead.
+    Header names follow the same rules as in a plain header hash. Ordinary values such as strings and numbers compare as text. You can also match a value with a regexp, for example `hash_including("Authorization" => /^Bearer /)`, or with another matcher that implements `===`.
 
-* Match string and regexp body patterns against multipart/form-data requests (#623)
+    For repeated headers, supply an array of strings. Combining a header matcher with `basic_auth` raises `ArgumentError`. To match basic authentication, include the expected Authorization header value in `hash_including`.
 
-    Previously, any body pattern on a `multipart/form-data` request raised `ArgumentError: WebMock does not support matching body for multipart/form-data requests yet`, even one that needs no parsing, such as `with(body: /filename="report.pdf"/)`. A string or a regexp is now compared with the raw multipart body, also when it holds a binary file, a string as bytes, and a lambda is called with the body as for other requests. A hash, an array, `hash_including` or `hash_excluding` still raises when the request's content type is `multipart/form-data`, since WebMock doesn't parse multipart bodies yet.
+* Match raw multipart request bodies (#623)
 
-    Net::HTTP forms set with `set_form` are recorded without a body, so any body pattern still raises for them. Typhoeus and Curb give WebMock the form fields rather than the raw body, so a pattern for the raw body doesn't match their requests.
+    You can now match an uploaded filename with `with(body: /filename="report\.pdf"/)`, even when the file contains binary data. A regexp can match part of the raw multipart body. A string matches the entire body byte for byte. A lambda receives the raw body.
+
+    WebMock still doesn't parse multipart form fields, so using a hash, an array, `hash_including` or `hash_excluding` as a multipart body pattern raises `ArgumentError`.
+
+    Net::HTTP forms sent with `set_form` are recorded without a body, so any body pattern raises `ArgumentError` for those requests. Typhoeus and Curb pass WebMock the form fields, so patterns that expect the raw multipart body won't match.
 
 # 4.0.0
 
