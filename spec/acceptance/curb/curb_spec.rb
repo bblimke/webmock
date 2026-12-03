@@ -314,6 +314,19 @@ unless RUBY_PLATFORM =~ /java/
         expect(test).to eq(body)
       end
 
+      it "delivers body_chunks separately and uses the next response on a reused handle" do
+        stub_request(:get, "example.com").to_return({body_chunks: ["ab", "cd"]}, {body: "next"})
+        seen = []
+        @curl.on_body do |chunk|
+          seen << chunk
+          chunk.bytesize
+        end
+        @curl.http_get
+        expect(@curl.body_str).to be_nil
+        @curl.http_get
+        expect(seen).to eq(["ab", "cd", "next"])
+      end
+
       it "should call on_body for each chunk with chunked response" do
         stub_request(:any, "example.com").
           to_return(body: ["first_chunk", "second_chunk"],
@@ -325,6 +338,26 @@ unless RUBY_PLATFORM =~ /java/
         end
         @curl.http_get
         expect(test).to eq(["first_chunk", "second_chunk"])
+      end
+
+      it "stops delivering body_chunks when the handler returns a short count" do
+        stub_request(:get, "example.com").to_return(body_chunks: ["ab", "cd"])
+        seen = []
+        @curl.on_body do |chunk|
+          seen << chunk
+          0
+        end
+        expect { @curl.http_get }.to raise_error(Curl::Err::WriteError)
+        expect(@curl.last_result).to eq(23)
+        expect(seen).to eq(["ab"])
+      end
+
+      it "skips body_chunks on a 304 and on a HEAD request" do
+        stub_request(:get, "example.com").to_return(status: 304, body_chunks: ["ignored"])
+        stub_request(:head, "example.com").to_return(body_chunks: ["ignored"])
+        @curl.on_body { |chunk| raise "unexpected chunk #{chunk.inspect}" }
+        @curl.http_get
+        @curl.http_head
       end
 
       it "should call on_header when response headers are read" do
@@ -435,6 +468,18 @@ unless RUBY_PLATFORM =~ /java/
 
       context 'when following redirects' do
         before { @curl.follow_location = true }
+
+        it "delivers the final response's body_chunks only once" do
+          stub_request(:get, 'example.com').to_return(status: 302, headers: {'Location' => 'http://example.com/stream'})
+          stub_request(:get, 'example.com/stream').to_return(body_chunks: ['ab', 'cd'])
+          chunks = []
+          @curl.on_body do |chunk|
+            chunks << chunk
+            chunk.bytesize
+          end
+          @curl.http_get
+          expect(chunks).to eq(['ab', 'cd'])
+        end
 
         it 'should be the same as #url when no location header is present' do
           stub_request(:any, "example.com")

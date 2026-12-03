@@ -27,7 +27,7 @@ describe WebMock::Response do
   end
 
   it "should raise an error when initialized with unknown option" do
-    expect { WebMock::Response.new(foo: "bar") }.to raise_error('Unknown key: "foo". Valid keys are: "headers", "status", "body", "exception", "should_timeout"')
+    expect { WebMock::Response.new(foo: "bar") }.to raise_error('Unknown key: "foo". Valid keys are: "headers", "status", "body", "body_chunks", "exception", "should_timeout"')
   end
 
   it "should report normalized headers" do
@@ -201,6 +201,31 @@ describe WebMock::Response do
       expect { WebMock::Response.new(body: 123) }.to \
         raise_error(WebMock::Response::InvalidBody,
           "must be one of: [Proc, IO, Pathname, String, Array]. 'Integer' given.")
+    end
+  end
+
+  describe "body_chunks" do
+    it "rejects a response that also declares a body, even a nil body" do
+      expect { WebMock::Response.new(body: nil, body_chunks: []) }.to raise_error(ArgumentError, /body and body_chunks/)
+    end
+
+    it "requires an array of strings" do
+      [nil, "abc", ["abc", 1]].each do |invalid|
+        expect { WebMock::Response.new(body_chunks: invalid) }.to raise_error(ArgumentError, /array of strings/)
+      end
+    end
+
+    it "joins chunks as bytes and keeps the original contents when the caller edits the array" do
+      chunks = [+"é", "\xFF".b]
+      response = WebMock::Response.new(body_chunks: chunks)
+      chunks.first.clear
+      chunks.clear
+      expect(response.body).to eq("é".b + "\xFF".b)
+      expect(response.body.encoding).to eq(Encoding::BINARY)
+    end
+
+    it "returns binary bytes for an empty chunk list" do
+      expect(WebMock::Response.new(body_chunks: []).body.encoding).to eq(Encoding::BINARY)
     end
   end
 

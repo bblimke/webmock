@@ -57,8 +57,7 @@ if defined?(Excon)
 
           if mock_response = WebMock::StubRegistry.instance.response_for_request(mock_request)
             self.perform_callbacks(mock_request, mock_response, real_request: false)
-            response = self.real_response(mock_response)
-            response
+            self.real_response(mock_response, params)
           elsif WebMock.net_connect_allowed?(mock_request.uri)
             conn = new_excon_connection(params)
             real_response = conn.request(request_params_from(params.merge(mock: false)))
@@ -126,7 +125,7 @@ if defined?(Excon)
           contents
         end
 
-        def self.real_response(mock)
+        def self.real_response(mock, params)
           raise Excon::Errors::Timeout if mock.should_timeout
           mock.raise_error_if_any
           headers = mock.headers || {}
@@ -134,13 +133,56 @@ if defined?(Excon)
           cookies = Array(headers["Set-Cookie"]).map(&:dup)
           # Excon joins repeated headers, and lists each cookie in :cookies.
           headers = headers.merge("Set-Cookie" => join_cookies(cookies)) if cookies.size > 1
-          {
-            body: mock.body,
+          response = {
             status: mock.status[0].to_i,
             reason_phrase: mock.status[1],
             headers: headers,
             cookies: cookies
           }
+          chunks = mock.body_chunks
+          if chunks && (params[:method].to_s.downcase == 'connect' || !mock.body_chunks_permitted?(params[:method]))
+            response[:body] = ''.b
+          elsif chunks && params[:response_block] && !unexpected_status?(params, response[:status])
+            response[:body] = ''.b
+            response[:webmock_body_chunks] = chunks
+          else
+            response[:body] = mock.body
+          end
+          response
+        end
+
+        def self.unexpected_status?(params, status)
+          params.key?(:expects) && params[:middlewares].include?(::Excon::Middleware::Expects) &&
+            !Array(params[:expects]).include?(status)
+        end
+
+        # Deliver during Excon's response phase, including for pipelined requests.
+        module ChunkedResponse
+          def response_call(datum)
+            if datum[:response] && (chunks = datum[:response].delete(:webmock_body_chunks))
+              headers = datum[:response][:headers]
+              chunked = Array(headers['Transfer-Encoding']).join(',').split(',').last.to_s.strip.casecmp?('chunked')
+              total = headers['Content-Length'].to_i if !chunked && headers['Content-Length']
+              remaining = total
+              each_body_chunk(chunks, chunked ? nil : datum[:chunk_size]) do |part|
+                remaining = [remaining - part.bytesize, 0].max if total
+                datum[:response_block].call(part, remaining, total)
+              end
+            end
+            super
+          end
+
+          private
+
+          def each_body_chunk(chunks, limit)
+            chunks.each do |chunk|
+              if limit && limit > 0 && chunk.bytesize > limit
+                (0...chunk.bytesize).step(limit) { |offset| yield chunk.byteslice(offset, limit) }
+              else
+                yield chunk.dup
+              end
+            end
+          end
         end
 
         # Joined as Excon joins them, or as bytes when they are in
@@ -173,6 +215,8 @@ if defined?(Excon)
       end
     end
   end
+
+  Excon::Middleware::Mock.prepend(WebMock::HttpLibAdapters::ExconAdapter::ChunkedResponse)
 
   Excon::Connection.class_eval do
     def self.new(args = {})

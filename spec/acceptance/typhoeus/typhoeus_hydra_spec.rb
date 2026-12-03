@@ -417,6 +417,49 @@ unless RUBY_PLATFORM =~ /java/
           expect{ hydra.run }.not_to raise_error
         end
 
+        context "with body_chunks" do
+          before { skip("Requires Typhoeus on_body") unless @request.respond_to?(:on_body) }
+
+          it "calls on_body between the headers and completion callbacks" do
+            stub_request(:get, "example.com").to_return(body_chunks: ["ab", "cd"])
+            events = []
+            @request.on_headers { |response| events << [:headers, response.code] }
+            @request.on_body do |chunk, response|
+              events << [:body, chunk.dup]
+              response.body << chunk
+              chunk.clear
+            end
+            @request.on_complete { |response| events << [:complete, response.body] }
+            hydra.queue(@request)
+            hydra.run
+            expect(events).to eq([[:headers, 200], [:body, "ab"], [:body, "cd"], [:complete, "abcd"]])
+            expect(Typhoeus.get("http://example.com").body).to eq("abcd")
+          end
+
+          it "stops delivery and reports a write error when a handler returns :abort" do
+            stub_request(:get, "example.com").to_return(body_chunks: ["ab", "cd"])
+            events = []
+            @request.on_body { |chunk, _| events << chunk; :abort }
+            @request.on_body { |chunk, _| events << chunk }
+            @request.on_failure { |response| events << response.return_code }
+            @request.run
+            expect(events).to eq(["ab", :write_error])
+            expect(@request.response.code).to eq(200)
+            expect(@request.response).not_to be_success
+            write_error = Typhoeus::Response.new(code: 200, return_code: :write_error)
+            expect(@request.response.failure?).to eq(write_error.failure?)
+            expect(@request.response.modified?).to eq(write_error.modified?)
+          end
+
+          it "finishes a 204 response without calling on_body" do
+            stub_request(:get, "example.com").to_return(status: 204, body_chunks: ["ab"])
+            chunks = []
+            @request.on_body { |chunk, _| chunks << chunk }
+            @request.run
+            expect([chunks, @request.response.body]).to eq([[], ""])
+          end
+        end
+
         it "should call on_headers with 2xx response" do
           body = "on_headers fired"
           stub_request(:any, "example.com").to_return(body: body, headers: {'X-Test' => '1'})

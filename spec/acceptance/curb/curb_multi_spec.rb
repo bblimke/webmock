@@ -243,6 +243,21 @@ unless RUBY_PLATFORM =~ /java/
       expect(@multi).to be_idle
     end
 
+    it 'reports a short write when the body_chunks handler aborts' do
+      stub_request(:get, 'example.com').to_return(body_chunks: ['ab', 'cd'])
+      easy = Curl::Easy.new('http://example.com/')
+      events = []
+      easy.on_body do |chunk|
+        events << chunk
+        0
+      end
+      easy.on_complete { |handle| events << handle.last_result }
+      easy.on_failure { |_handle, error| events << error }
+      @multi.add(easy)
+      @multi.perform
+      expect(events).to eq(['ab', 23, Curl::Easy.error(23)])
+    end
+
     it 'records real response data without replacing streaming callbacks' do
       response = "HTTP/1.1 200 OK\r\nX-Test: yes\r\nContent-Length: 4\r\nConnection: close\r\n\r\nreal"
       recorded, body, headers = [], +"", +""

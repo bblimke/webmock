@@ -61,6 +61,11 @@ shared_context "declared responses" do |*adapter_info|
       expect(http_request(:get, "http://www.example.com/").body).to eq("abc")
     end
 
+    it "returns the joined body when body_chunks are read as one response" do
+      stub_request(:get, "www.example.com").to_return(body_chunks: ["ab", "cd"])
+      expect(http_request(:get, "http://www.example.com/").body).to eq("abcd")
+    end
+
     it "should return response with declared headers" do
       stub_request(:get, "www.example.com").to_return(headers: SAMPLE_RESPONSE_HEADERS)
       response = http_request(:get, "http://www.example.com/")

@@ -108,7 +108,7 @@ module WebMock
             @socket = self.class.socket_type.new
             WebMock::CallbackRegistry.invoke_callbacks(
               {lib: :net_http}, request_signature, webmock_response)
-            build_net_http_response(webmock_response, request.uri, &block)
+            build_net_http_response(webmock_response, request, &block)
           elsif WebMock.net_connect_allowed?(request_signature.uri)
             check_right_http_connection
             callback_options = {lib: :net_http, real_request: true}
@@ -189,14 +189,16 @@ module WebMock
           end
         end
 
-        def build_net_http_response(webmock_response, request_uri, &block)
+        def build_net_http_response(webmock_response, request, &block)
           response = Net::HTTPResponse.send(:response_class, webmock_response.status[0].to_s).new("1.0", webmock_response.status[0].to_s, webmock_response.status[1])
-          body = webmock_response.body
-          body = nil if webmock_response.status[0].to_s == '204'
-
-          # A copy, so that changing the response body, for example its
-          # encoding, does not change the stubbed body
-          response.instance_variable_set(:@body, body&.dup)
+          if chunks = webmock_response.body_chunks
+            if request.response_body_permitted? && response.class.body_permitted?
+              response.instance_variable_set(:@webmock_body_chunks, chunks)
+            end
+          elsif response.code != '204'
+            # Changing the returned body or its encoding must not change the stub.
+            response.instance_variable_set(:@body, webmock_response.body.dup)
+          end
           webmock_response.headers.to_a.each do |name, values|
             values = [values] unless values.is_a?(Array)
             values.each do |value|
@@ -206,7 +208,7 @@ module WebMock
 
           response.instance_variable_set(:@read, true)
 
-          response.uri = request_uri
+          response.uri = request.uri
           response.body_encoding = response_body_encoding if respond_to?(:response_body_encoding)
 
           response.extend Net::WebMockHTTPResponse

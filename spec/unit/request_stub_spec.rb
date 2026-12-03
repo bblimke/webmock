@@ -88,6 +88,9 @@ describe WebMock::RequestStub do
   end
 
   describe "to_return_json" do
+    it "points to to_return for a response declared in chunks" do
+      expect { @request_stub.to_return_json(body_chunks: ["ab"]) }.to raise_error(ArgumentError, /Use #to_return with body_chunks/)
+    end
 
     it "should raise if a block is given" do
       expect {

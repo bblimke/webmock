@@ -38,6 +38,9 @@ module WebMock
       require_args!(response_hashes, :to_return_json, 'response')
 
       json_response_hashes = response_hashes.map do |resp_h|
+        if resp_h.key?(:body_chunks) || resp_h.key?('body_chunks')
+          raise ArgumentError, "Use #to_return with body_chunks to stream a response"
+        end
         headers, body = resp_h.values_at(:headers, :body)
 
         json_body = if body.respond_to?(:call)

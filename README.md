@@ -428,6 +428,14 @@ For JSON, `to_return_json` sets it for you:
 stub_request(:any, "www.example.com").to_return_json(body: {})
 ```
 
+Use `body_chunks:` to test how your code handles a message split across multiple reads.
+
+```ruby
+stub_request(:get, "www.example.com/stream").to_return(body_chunks: ["hel", "lo"])
+```
+
+Net::HTTP, Curb, Typhoeus, and Excon support streaming the chunks. Reading the whole body returns `"hello"` with any adapter.
+
 ### Response with body specified as IO object
 
 ```ruby

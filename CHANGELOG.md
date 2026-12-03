@@ -1,5 +1,13 @@
 # Changelog
 
+# Unreleased
+
+* Add support for `body_chunks:` to specify which chunks a streaming HTTP client receives from a stub (#629)
+
+    With `to_return(body: "hello")`, Net::HTTP yields `"hello"` to the `read_body` block in one call. With `to_return(body_chunks: ["hel", "lo"])`, it calls the block twice, first with `"hel"` and then with `"lo"`. This lets you test how your code handles a message split across two reads.
+
+    Curb and Typhoeus also deliver the chunks to `on_body`, and Excon delivers them to `response_block`. Reading the whole body returns `"hello"` with any adapter.
+
 # 4.1.0
 
 * Match request headers with `hash_including` and `hash_excluding` (#942)

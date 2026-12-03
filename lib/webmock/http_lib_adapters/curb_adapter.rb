@@ -181,7 +181,8 @@ if defined?(Curl)
           build_curb_response(webmock_response)
           WebMock::CallbackRegistry.invoke_callbacks(
             {lib: :curb}, request_signature, webmock_response)
-          invoke_curb_callbacks
+          # A followed redirect already delivered the final chunked response.
+          invoke_curb_callbacks unless @webmock_chunked_response && !@webmock_chunked_response.equal?(webmock_response)
           true
         else
           @webmock_performing_easy = true
@@ -289,6 +290,7 @@ if defined?(Curl)
 
       def clear_webmock_response
         @body_str = @header_str = @response_code = @content_type = nil
+        @webmock_chunked_response = nil
         @last_effective_url = @transfer_encoding = @webmock_last_result = nil
         @webmock_body = @webmock_header = nil
       end
@@ -375,8 +377,16 @@ if defined?(Curl)
         raise Curl::Err::TimeoutError if webmock_response.should_timeout
         webmock_response.raise_error_if_any
 
-        @body_str = webmock_response.body
         @response_code = webmock_response.status[0]
+        if webmock_response.body_chunks
+          @webmock_chunked_response = webmock_response
+          @webmock_last_result ||= 0
+          unless @on_body
+            @body_str = webmock_response.body_chunks_permitted?(@webmock_method) ? webmock_response.body : ''.b
+          end
+        else
+          @body_str = webmock_response.body
+        end
 
         @header_str = "HTTP/1.1 #{webmock_response.status[0]} #{webmock_response.status[1]}\r\n".dup
 
@@ -422,7 +432,9 @@ if defined?(Curl)
         @on_progress.call(0.0,1.0,0.0,1.0) if @on_progress
         self.header_str.lines.each { |header_line| @on_header.call header_line } if @on_header
         if @on_body
-          if chunked_response?
+          if @webmock_chunked_response
+            deliver_body_chunks
+          elsif chunked_response?
             self.body_str.each do |chunk|
               @on_body.call(chunk)
             end
@@ -431,11 +443,16 @@ if defined?(Curl)
           end
         end
         completed_code = response_code
-        completed_result = last_result if multi
+        completed_result = @webmock_last_result
         @on_complete.call(self) if @on_complete
 
-        if multi && completed_result != 0
-          @on_failure.call(self, Curl::Easy.error(completed_result)) if @on_failure
+        if completed_result && completed_result != 0
+          error = Curl::Easy.error(completed_result)
+          if @on_failure
+            @on_failure.call(self, error)
+          elsif !multi
+            raise error.first, error.last
+          end
           return
         end
 
@@ -450,6 +467,20 @@ if defined?(Curl)
           @on_failure.call(self, multi ? Curl::Easy.error(0) : self.response_code) if @on_failure
         end
       end
+
+      def deliver_body_chunks
+        return unless @webmock_chunked_response.body_chunks_permitted?(@webmock_method)
+        chunks = @webmock_chunked_response.body_chunks || [@webmock_chunked_response.body]
+        chunks.each do |chunk|
+          size = chunk.bytesize
+          written = @on_body.call(chunk.dup)
+          if written.is_a?(Integer) && written != size
+            @webmock_last_result = 23 # CURLE_WRITE_ERROR
+            break
+          end
+        end
+      end
+      private :deliver_body_chunks
 
       def chunked_response?
         defined?( @transfer_encoding ) && @transfer_encoding == 'chunked' && self.body_str.respond_to?(:each)
@@ -565,6 +596,7 @@ if defined?(Curl)
       end
 
       def body_str
+        return @body_str if @webmock_chunked_response
         @body_str ||= super
       end
       alias body body_str

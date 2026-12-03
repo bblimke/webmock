@@ -16,8 +16,13 @@
 
 module Net
   module WebMockHTTPResponse
+    def body=(body)
+      @webmock_body_chunks = nil
+      super
+    end
+
     def read_body(dest = nil, &block)
-      if !(defined?(@__read_body_previously_called).nil?) && @__read_body_previously_called
+      if defined?(@__read_body_previously_called) && @__read_body_previously_called
         return super
       end
       if dest.nil? && block.nil?
@@ -25,16 +30,21 @@ module Net
         return @body
       end
       raise ArgumentError.new("both arg and block given for HTTP method") if dest && block
-      return nil if @body.nil?
+      return nil if @body.nil? && !@webmock_body_chunks
 
       dest ||= ::Net::ReadAdapter.new(block)
-      dest << @body
+      if @webmock_body_chunks
+        @webmock_body_chunks.each { |chunk| dest << chunk.dup }
+      else
+        dest << @body
+      end
       @body = dest
       webmock_apply_body_encoding
       @body
     ensure
       # allow subsequent calls to #read_body to proceed as normal, without our hack...
       @__read_body_previously_called = true
+      @webmock_body_chunks = nil if @body
     end
 
     private
@@ -45,6 +55,7 @@ module Net
     # without reading, so apply the encoding the first time the body is read
     # or when the request block returns, and ignore later changes to it.
     def webmock_apply_body_encoding
+      @body = @webmock_body_chunks.join('').force_encoding(Encoding::BINARY) if @webmock_body_chunks && @body.nil?
       return if defined?(@__body_encoding_applied) && @__body_encoding_applied
       @__body_encoding_applied = true
 

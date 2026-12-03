@@ -70,6 +70,68 @@ describe "Excon" do
   end
 
   context "with response_block" do
+    it "delivers body_chunks in order with unknown length" do
+      url = 'http://example.com/'
+      stub_request(:get, url).to_return(body_chunks: ["ab", "c"])
+      calls = []
+      response = Excon.get(url, response_block: lambda { |part, remaining, total|
+        calls << [part.dup, remaining, total]
+        part.clear
+      })
+      expect(calls).to eq([["ab", nil, nil], ["c", nil, nil]])
+      expect(response.body).to eq("")
+      expect(Excon.get(url).body).to eq("abc")
+    end
+
+    it "respects chunk_size and counts bytes when Content-Length is known" do
+      url = 'http://example.com/'
+      stub_request(:get, url).to_return(body_chunks: ["a", "\u00E9b"], headers: {"Content-Length" => "4"})
+      calls = []
+      Excon.get(url, chunk_size: 2, response_block: ->(*args) { calls << args })
+      expect(calls).to eq([["a", 3, 4], ["\u00E9".b, 1, 4], ["b", 0, 4]])
+    end
+
+    it "uses the wire chunks and unknown length for chunked transfer encoding" do
+      url = 'http://example.com/'
+      stub_request(:get, url).to_return(body_chunks: ["ab", "cd"], headers: {"Transfer-Encoding" => "chunked"})
+      calls = []
+      Excon.get(url, chunk_size: 1, response_block: ->(*args) { calls << args })
+      expect(calls).to eq([["ab", nil, nil], ["cd", nil, nil]])
+    end
+
+    it "keeps the body on an unexpected status for error handling" do
+      url = 'http://example.com/'
+      stub_request(:get, url).to_return(status: 404, body_chunks: ["miss", "ing"])
+      calls = []
+      expect { Excon.get(url, expects: 200, response_block: ->(*args) { calls << args }) }.
+        to raise_error(Excon::Errors::NotFound) { |error| expect(error.response.body).to eq("missing") }
+      expect(calls).to be_empty
+    end
+
+    it "delivers pipelined responses after all requests have been sent" do
+      events = []
+      stub_request(:get, "example.com/first").to_return(body_chunks: ["a", "b"])
+      stub_request(:get, "example.com/second").to_return do
+        events << :second_requested
+        {body_chunks: ["c", "d"]}
+      end
+      callback = ->(part, _, _) { events << part }
+      responses = Excon.new("http://example.com").requests([
+        {method: :get, path: "/first", response_block: callback},
+        {method: :get, path: "/second", response_block: callback}
+      ])
+      expect(events).to eq([:second_requested, "a", "b", "c", "d"])
+      expect(responses.map(&:body)).to eq(["", ""])
+    end
+
+    it "skips body callbacks for a HEAD request" do
+      url = 'http://example.com/'
+      stub_request(:head, url).to_return(body_chunks: ["ab"])
+      calls = []
+      response = Excon.head(url, response_block: ->(*args) { calls << args })
+      expect([calls, response.body]).to eq([[], ""])
+    end
+
     it "should support excon response_block for real requests", net_connect: true do
       a = []
       WebMock.allow_net_connect!

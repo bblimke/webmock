@@ -139,7 +139,7 @@ if defined?(Typhoeus)
           webmock_response
         end
 
-        def self.generate_typhoeus_response(webmock_response, url)
+        def self.generate_typhoeus_response(webmock_response, url, omit_body: false)
           response_options = if webmock_response.should_timeout
             {
               code: 0,
@@ -153,7 +153,7 @@ if defined?(Typhoeus)
             {
               code: webmock_response.status[0],
               status_message: webmock_response.status[1],
-              body: webmock_response.body,
+              body: omit_body ? ''.b : webmock_response.body,
               headers: webmock_response.headers,
               return_code: :ok,
               response_headers: response_headers_string(webmock_response)
@@ -171,6 +171,46 @@ if defined?(Typhoeus)
           ))
           response.mock = :webmock
           response
+        end
+
+        def self.finish_stubbed_request(request, webmock_response, url)
+          chunks = webmock_response.body_chunks
+          if chunks && (request.options[:nobody] || !webmock_response.body_chunks_permitted?(request.options[:method]) ||
+                        webmock_response.should_timeout || webmock_response.exception)
+            chunks = []
+          end
+          omit_body = chunks && (chunks.empty? || (request.respond_to?(:streaming?) && request.streaming?))
+          response = generate_typhoeus_response(webmock_response, url, omit_body: omit_body)
+          request.execute_headers_callbacks(response) if request.respond_to?(:on_headers)
+          if request.respond_to?(:streaming?) && request.streaming?
+            response.options[:response_body] = "".dup
+            if chunks
+              stream_body_chunks(request, response, chunks)
+            else
+              request.on_body.each { |callback| callback.call(webmock_response.body, response) }
+            end
+          end
+          request.finish(response)
+          webmock_response.raise_error_if_any
+        end
+
+        # Typhoeus ignores transport errors on mocked responses. Ask it how
+        # an unmocked response with the same curl result would report its status.
+        module AbortedTransfer
+          %i[success? failure? modified?].each do |predicate|
+            define_method(predicate) { ::Typhoeus::Response.new(options).public_send(predicate) }
+          end
+        end
+
+        def self.stream_body_chunks(request, response, chunks)
+          chunks.each do |chunk|
+            data = chunk.dup
+            if request.on_body.any? { |callback| :abort == callback.call(data, response) }
+              response.options[:return_code] = :write_error
+              response.extend(AbortedTransfer)
+              break
+            end
+          end
         end
 
         # Without response_headers, Typhoeus builds them for a mocked response
@@ -250,16 +290,7 @@ if defined?(Typhoeus)
             recorded = ::WebMock::HttpLibAdapters::TyphoeusAdapter.signature_for_history(request_signature)
 
             if webmock_response = ::WebMock::StubRegistry.instance.response_for_request(request_signature, record: recorded)
-              response = ::WebMock::HttpLibAdapters::TyphoeusAdapter.generate_typhoeus_response(webmock_response, url)
-              if request.respond_to?(:on_headers)
-                request.execute_headers_callbacks(response)
-              end
-              if request.respond_to?(:streaming?) && request.streaming?
-                response.options[:response_body] = "".dup
-                request.on_body.each { |callback| callback.call(webmock_response.body, response) }
-              end
-              request.finish(response)
-              webmock_response.raise_error_if_any
+              ::WebMock::HttpLibAdapters::TyphoeusAdapter.finish_stubbed_request(request, webmock_response, url)
               res = false
             elsif !WebMock.net_connect_allowed?(request_signature.uri)
               # The request doesn't complete, so the callback that takes the

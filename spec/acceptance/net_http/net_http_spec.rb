@@ -501,6 +501,60 @@ describe "Net:HTTP" do
     }.to raise_error("both of body argument and HTTPRequest#body set")
   end
 
+  describe "a stubbed response with body_chunks" do
+    let(:url) { URI("http://example.com/") }
+
+    it "yields the declared chunks in order on every request" do
+      stub_request(:get, url).to_return(body_chunks: ["ab", "cd"])
+      2.times do
+        seen = []
+        Net::HTTP.get_response(url) do |response|
+          response.read_body do |chunk|
+            seen << chunk.dup
+            chunk.clear
+          end
+        end
+        expect(seen).to eq(["ab", "cd"])
+      end
+    end
+
+    it "appends the chunks to the read_body destination" do
+      stub_request(:get, url).to_return { {body_chunks: ["ab", "cd"]} }
+      destination = +"prefix:"
+      Net::HTTP.get_response(url) { |response| expect(response.read_body(destination)).to equal(destination) }
+      expect(destination).to eq("prefix:abcd")
+    end
+
+    it "reads a replacement body assigned before the first read" do
+      stub_request(:get, url).to_return(body_chunks: ["ab", "cd"])
+      seen = []
+      Net::HTTP.get_response(url) do |response|
+        response.body = "replacement"
+        response.read_body { |chunk| seen << chunk }
+      end
+      expect(seen).to eq(["replacement"])
+    end
+
+    it "keeps edits made to the body in an after_request callback local to that request" do
+      stub_request(:get, url).to_return(body_chunks: ["ab", "cd"])
+      WebMock.after_request { |_request, response| response.body.replace("edited") }
+      seen = []
+      Net::HTTP.get_response(url) { |response| response.read_body { |chunk| seen << chunk } }
+      expect(seen).to eq(["edited"])
+      WebMock.reset_callbacks
+      expect(Net::HTTP.get(url)).to eq("abcd")
+    ensure
+      WebMock.reset_callbacks
+    end
+
+    it "yields nothing for an empty list or a 204 response" do
+      stub_request(:get, url).to_return({body_chunks: []}, {status: 204, body_chunks: ["ignored"]})
+      2.times do
+        Net::HTTP.get_response(url) { |response| response.read_body { |chunk| raise "unexpected chunk #{chunk.inspect}" } }
+      end
+    end
+  end
+
   it "should return a Net::ReadAdapter from response.body when a stubbed request is made with a block and #read_body" do
     WebMock.stub_request(:get, 'http://example.com/').to_return(body: "the body")
     response = Net::HTTP.new('example.com', 80).request_get('/') { |r| r.read_body { } }

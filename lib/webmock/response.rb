@@ -38,10 +38,33 @@ module WebMock
     end
 
     def body
+      if @body_chunks && !@body
+        @joined_chunks = @body_chunks.join('').force_encoding(Encoding::BINARY).freeze
+        @body = @joined_chunks.dup
+      end
       @body || String.new("")
     end
 
+    def body_chunks
+      # An after_request callback can edit the buffered body in place.
+      # Once its contents change, its original chunk boundaries no longer apply.
+      return [@body] if @joined_chunks && @body != @joined_chunks
+      @body_chunks
+    end
+
+    def body_chunks_permitted?(method)
+      code = status[0].to_i
+      method.to_s.downcase != 'head' && code >= 200 && ![204, 205, 304].include?(code)
+    end
+
+    def initialize_copy(original)
+      super
+      @body = @body.dup if @joined_chunks
+    end
+    private :initialize_copy
+
     def body=(body)
+      @body_chunks = @joined_chunks = nil
       @body = body
       assert_valid_body!
       stringify_body!
@@ -86,10 +109,17 @@ module WebMock
 
     def options=(options)
       options = WebMock::Util::HashKeysStringifier.stringify_keys!(options)
-      HashValidator.new(options).validate_keys('headers', 'status', 'body', 'exception', 'should_timeout')
+      HashValidator.new(options).validate_keys('headers', 'status', 'body', 'body_chunks', 'exception', 'should_timeout')
+      if options.key?('body_chunks') && options.key?('body')
+        raise ArgumentError, "A stubbed response cannot have both body and body_chunks"
+      end
       self.headers = options['headers']
       self.status = options['status']
-      self.body = options['body']
+      if options.key?('body_chunks')
+        self.body_chunks = options['body_chunks']
+      else
+        self.body = options['body']
+      end
       self.exception = options['exception']
       @should_timeout = options['should_timeout']
     end
@@ -104,7 +134,10 @@ module WebMock
     end
 
     def ==(other)
-      self.body == other.body &&
+      chunks = body_chunks
+      other_chunks = other.body_chunks if other.respond_to?(:body_chunks)
+      same_body = (chunks || other_chunks) ? chunks == other_chunks : body == other.body
+      same_body &&
         self.headers === other.headers &&
         self.status == other.status &&
         self.exception == other.exception &&
@@ -112,6 +145,14 @@ module WebMock
     end
 
     private
+
+    def body_chunks=(chunks)
+      unless chunks.is_a?(Array) && chunks.all? { |chunk| chunk.is_a?(String) }
+        raise ArgumentError, "body_chunks must be an array of strings"
+      end
+      @body = @joined_chunks = nil
+      @body_chunks = chunks.map { |chunk| chunk.b.freeze }.freeze
+    end
 
     WARNED_STATUSES = {}
     private_constant :WARNED_STATUSES
