@@ -182,7 +182,8 @@ if defined?(Curl)
           WebMock::CallbackRegistry.invoke_callbacks(
             {lib: :curb}, request_signature, webmock_response)
           # A followed redirect already delivered the final chunked response.
-          invoke_curb_callbacks unless @webmock_chunked_response && !@webmock_chunked_response.equal?(webmock_response)
+          chunked = @webmock_chunked_response
+          invoke_curb_callbacks if chunked.nil? || chunked.equal?(webmock_response)
           true
         else
           @webmock_performing_easy = true

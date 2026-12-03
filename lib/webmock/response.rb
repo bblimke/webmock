@@ -61,7 +61,6 @@ module WebMock
       super
       @body = @body.dup if @joined_chunks
     end
-    private :initialize_copy
 
     def body=(body)
       @body_chunks = @joined_chunks = nil
