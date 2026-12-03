@@ -1,6 +1,6 @@
 # Changelog
 
-# Unreleased
+# 4.2.0
 
 * Add support for `body_chunks:` to specify which chunks a streaming HTTP client receives from a stub (#629)
 
