@@ -91,12 +91,14 @@ describe "Excon" do
       expect(calls).to eq([["a", 3, 4], ["\u00E9".b, 1, 4], ["b", 0, 4]])
     end
 
-    it "uses the wire chunks and unknown length for chunked transfer encoding" do
-      url = 'http://example.com/'
-      stub_request(:get, url).to_return(body_chunks: ["ab", "cd"], headers: {"Transfer-Encoding" => "chunked"})
-      calls = []
-      Excon.get(url, chunk_size: 1, response_block: ->(*args) { calls << args })
-      expect(calls).to eq([["ab", nil, nil], ["cd", nil, nil]])
+    ["chunked", "gzip, chunked", ["gzip", "chunked"]].each do |encoding|
+      it "uses the wire chunks and unknown length for Transfer-Encoding #{encoding.inspect}" do
+        url = 'http://example.com/'
+        stub_request(:get, url).to_return(body_chunks: ["ab", "cd"], headers: {"Transfer-Encoding" => encoding})
+        calls = []
+        Excon.get(url, chunk_size: 1, response_block: ->(*args) { calls << args })
+        expect(calls).to eq([["ab", nil, nil], ["cd", nil, nil]])
+      end
     end
 
     it "keeps the body on an unexpected status for error handling" do

@@ -12,6 +12,10 @@
 
     Previously, `stub.then { |s| s.with(query: hash_including({})) }` silently skipped the block, so the query matcher was never applied. WebMock now yields the stub and returns the block's result. You can still chain responses with `.to_return(...).then.to_raise(...)`.
 
+* Preserve the order of transfer encodings in stubbed response headers
+
+    With `body_chunks:`, Excon now receives the same chunks whether the `Transfer-Encoding` header is given as `["gzip", "chunked"]` or `"gzip, chunked"`. Previously, WebMock sorted the array, which could split the response into smaller chunks.
+
 # 4.2.0
 
 * Add support for `body_chunks:` to specify which chunks a streaming HTTP client receives from a stub (#629)
