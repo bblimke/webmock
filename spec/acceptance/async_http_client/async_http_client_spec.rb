@@ -33,6 +33,13 @@ unless RUBY_PLATFORM =~ /java/
       )
     end
 
+    it 'serves a stub without consulting the disallow callable' do
+      WebMock.allow_net_connect!(disallow: ->(_) { raise "unexpected network policy check" }) do
+        stub_request(:get, 'http://www.example.com').to_return(body: 'stubbed')
+        expect(make_request(:get, 'http://www.example.com')[:body]).to eq('stubbed')
+      end
+    end
+
     it 'works with request query' do
       stub_request(:get, 'http://www.example.com/').with(
         query: {
@@ -322,6 +329,13 @@ unless RUBY_PLATFORM =~ /java/
         WebMock.disable_net_connect!(allow_localhost: true)
         expect(pool_result('ws://127.0.0.1:12345/')).to eq(true)
         expect(pool_result('wss://localhost/')).to eq(true)
+      end
+
+      it 'checks disallowed hosts before handing out a connection pool' do
+        WebMock.allow_net_connect!(disallow: "billing.example") do
+          expect(pool_result('wss://billing.example/charge')).to eq(WebMock::NetConnectNotAllowedError)
+          expect(pool_result('wss://other.example/')).to be(true)
+        end
       end
 
       it 'checks the endpoint it connects to, not an authority given for requests' do

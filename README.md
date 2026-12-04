@@ -663,6 +663,18 @@ WebMock.disable_net_connect!
 Net::HTTP.get('www.something.com', '/')    # ===> Failure
 ```
 
+Use `disallow:` to allow real requests except to particular destinations.
+
+```ruby
+WebMock.allow_net_connect!(disallow: ["billing.example.com"])
+```
+
+An unstubbed request to `billing.example.com` raises `WebMock::NetConnectNotAllowedError`. A matching stub still works. `disallow:` accepts the same hosts, URLs, regular expressions, and callables as `allow:`. Calling `allow_net_connect!` again replaces the list.
+
+A URL rule matches its exact path and query. For example, a rule for `https://api.example/charge` still allows `https://api.example/charge?id=1`. Use a host rule to cover every request to that host.
+
+WebMock checks requests it intercepts. When Patron, Curb, or Typhoeus follows a redirect inside libcurl, WebMock checks only the initial request. Use a host rule for direct access to an async-http connection pool. WebMock sees the pool endpoint when handing out the pool.
+
 ### External requests can be disabled while allowing localhost
 
 ```ruby
@@ -797,6 +809,8 @@ WebMock.allow_net_connect!(net_http_connect_on_start: "www.example.com")
 ```
 
 The path is not known when the connection is made, so a URL with a path given here never matches.
+
+With `disallow:`, a matching host also prevents connecting on start. Rules that depend on the request path can block the request once its path is known.
 
 ## Setting Expectations
 

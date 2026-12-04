@@ -33,6 +33,42 @@ describe "WebMock" do
       end
     end
 
+    context 'enabled with disallow' do
+      after { WebMock.disable_net_connect! }
+
+      it 'applies the same host, URL, regexp and callable rules as allow' do
+        WebMock.allow_net_connect!(disallow: ["Billing.Example", "https://api.example/charge",
+                                              %r{/private/}, ->(uri) { uri.port == 8181 }])
+        expect(WebMock.net_connect_allowed?).to be(true)
+        %w[http://billing.example/ https://api.example/charge http://api.example/private/1 http://api.example:8181/].each do |url|
+          expect(WebMock.net_connect_allowed?(url)).to be(false)
+        end
+        expect(WebMock.net_connect_allowed?("https://api.example/prices")).to be(true)
+      end
+
+      it 'checks strings, Ruby URIs and Addressable URIs using the same port and regexp rules' do
+        url = "http://localhost/path"
+        [url, URI(url), Addressable::URI.parse(url)].each do |uri|
+          WebMock.allow_net_connect!(disallow: "localhost:80")
+          expect(WebMock.net_connect_allowed?(uri)).to be(false)
+          WebMock.allow_net_connect!(disallow: /billing/)
+          expect(WebMock.net_connect_allowed?(uri)).to be(true)
+        end
+      end
+
+      it 'replaces previous exceptions when the mode changes or is set again' do
+        url = "http://example.org/"
+        WebMock.disable_net_connect!(allow: "example.org")
+        WebMock.allow_net_connect!(disallow: "example.org")
+        expect(WebMock.net_connect_allowed?(url)).to be(false)
+        WebMock.disable_net_connect!(allow: "example.org")
+        expect(WebMock.net_connect_allowed?(url)).to be(true)
+        WebMock.allow_net_connect!(disallow: "example.org")
+        WebMock.allow_net_connect!
+        expect(WebMock.net_connect_allowed?(url)).to be(true)
+      end
+    end
+
     context 'disabled with allowed remote string' do
       before do
         WebMock.disable_net_connect!(allow: "http://192.168.64.2:20031")
@@ -185,7 +221,7 @@ describe "WebMock" do
     let(:config) { WebMock::Config.instance }
 
     def settings
-      [config.allow_net_connect, config.allow_localhost, config.allow, config.net_http_connect_on_start]
+      [config.allow_net_connect, config.allow_localhost, config.allow, config.disallow, config.net_http_connect_on_start]
     end
 
     after { WebMock.disable_net_connect! }
@@ -216,15 +252,28 @@ describe "WebMock" do
       expect(WebMock.net_connect_allowed?("http://example.com/")).to be(true)
     end
 
-    it "restores the settings when the block raises" do
+    it "restores the allow list when the block raises" do
       WebMock.disable_net_connect!(allow: "example.org")
+      expect {
+        WebMock.disable_net_connect!(allow: "other.example") { raise ArgumentError, "boom" }
+      }.to raise_error(ArgumentError, "boom")
+      expect(WebMock.net_connect_allowed?("http://example.org/")).to be(true)
+      expect(WebMock.net_connect_allowed?("http://other.example/")).to be(false)
+    end
+
+    it "restores the disallow list when the block raises" do
+      WebMock.allow_net_connect!(disallow: "example.org")
       before_block = settings
 
       expect {
-        WebMock.allow_net_connect! { raise ArgumentError, "boom" }
+        WebMock.allow_net_connect! do
+          expect(WebMock.net_connect_allowed?("http://example.org/")).to be(true)
+          raise ArgumentError, "boom"
+        end
       }.to raise_error(ArgumentError, "boom")
 
       expect(settings).to eq(before_block)
+      expect(WebMock.net_connect_allowed?("http://example.org/")).to be(false)
     end
 
     it "discards changes made inside the block" do
@@ -255,6 +304,13 @@ describe "WebMock" do
 
   describe ".net_http_connect_on_start?" do
     let(:uri) { Addressable::URI.parse("http://example.org:5432") }
+
+    it "only connects on start to hosts outside the disallow list" do
+      WebMock.allow_net_connect!(disallow: "example.org", net_http_connect_on_start: true) do
+        expect(WebMock.net_http_connect_on_start?(uri)).to be(false)
+        expect(WebMock.net_http_connect_on_start?(Addressable::URI.parse("http://other.example"))).to be(true)
+      end
+    end
 
     it "will not connect on start when false" do
       WebMock.disable_net_connect!

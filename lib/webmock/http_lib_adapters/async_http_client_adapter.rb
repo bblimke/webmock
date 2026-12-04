@@ -68,7 +68,6 @@ if defined?(Async::HTTP)
           request_signature = build_request_signature(request)
           WebMock::RequestRegistry.instance.put(request_signature)
           webmock_response = WebMock::StubRegistry.instance.response_for_request(request_signature)
-          net_connect_allowed = WebMock.net_connect_allowed?(request_signature.uri)
           real_request = false
 
           if webmock_response
@@ -76,11 +75,11 @@ if defined?(Async::HTTP)
             raise Async::TimeoutError, 'WebMock timeout error' if webmock_response.should_timeout
             WebMockApplication.add_webmock_response(request, webmock_response)
             response = @webmock_client.call(request)
-          elsif net_connect_allowed
+          elsif WebMock.net_connect_allowed?(request_signature.uri)
             response = @network_client.call(request)
             real_request = true
           else
-            raise WebMock::NetConnectNotAllowedError.new(request_signature) unless webmock_response
+            raise WebMock::NetConnectNotAllowedError.new(request_signature)
           end
 
           if WebMock::CallbackRegistry.any_callbacks?

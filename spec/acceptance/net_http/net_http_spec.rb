@@ -748,6 +748,20 @@ describe "Net:HTTP" do
   end
 
   describe "connecting on Net::HTTP.start" do
+    it "serves a stub on a disallowed host without opening an eager connection" do
+      TCPServer.open("127.0.0.1", 0) do |server|
+        port = server.addr[1]
+        stub_request(:get, "http://127.0.0.1:#{port}/").to_return(body: "stubbed")
+        WebMock.allow_net_connect!(disallow: "127.0.0.1", net_http_connect_on_start: true) do
+          Net::HTTP.start("127.0.0.1", port) do |http|
+            expect(http.get("/").body).to eq("stubbed")
+            expect { http.get("/unstubbed") }.to raise_error(WebMock::NetConnectNotAllowedError)
+          end
+        end
+        expect(server.accept_nonblock(exception: false)).to eq(:wait_readable)
+      end
+    end
+
     before(:each) do
       @http = Net::HTTP.new('www.google.com', 443)
       @http.use_ssl = true

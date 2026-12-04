@@ -31,6 +31,21 @@ shared_context "allowing and disabling net connect" do |*adapter_info|
       end
     end
 
+    describe "is allowed with disallow" do
+      it "blocks an unstubbed request to a listed host and still serves a matching stub" do
+        WebMock.allow_net_connect!(disallow: WebMockServer.instance.host_with_port)
+        expect { http_request(:get, webmock_server_url) }.to raise_error(
+          WebMock::NetConnectNotAllowedError, /Real HTTP connections to this destination are disabled/)
+        stub_request(:get, webmock_server_url).to_return(body: "stubbed")
+        expect(http_request(:get, webmock_server_url).body).to eq("stubbed")
+      end
+
+      it "allows a real request to an unlisted host" do
+        WebMock.allow_net_connect!(disallow: "billing.example")
+        expect(http_request(:get, webmock_server_url).status).to eq("200")
+      end
+    end
+
     describe "is not allowed" do
       before(:each) do
         WebMock.disable_net_connect!

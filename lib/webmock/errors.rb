@@ -5,8 +5,13 @@ module WebMock
   class NetConnectNotAllowedError < Exception
     def initialize(request_signature)
       request_signature_snippet = RequestSignatureSnippet.new(request_signature)
+      reason = if Config.instance.disallow
+        "Real HTTP connections to this destination are disabled."
+      else
+        "Real HTTP connections are disabled."
+      end
       text = [
-        "Real HTTP connections are disabled. Unregistered request: #{request_signature}",
+        "#{reason} Unregistered request: #{request_signature}",
         request_signature_snippet.stubbing_instructions,
         request_signature_snippet.request_stubs,
         "="*60

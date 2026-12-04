@@ -1,5 +1,13 @@
 # Changelog
 
+# Unreleased
+
+* Allow real requests except to destinations listed in `disallow:` (#1058)
+
+    `WebMock.allow_net_connect!(disallow: ["billing.example.com"])` allows real requests to other hosts. Requests to the billing host need a matching stub. The option accepts the same matchers as `allow:`.
+
+    Thanks to [sandfortw](https://github.com/sandfortw) for the suggestion
+
 # 4.2.0
 
 * Add support for `body_chunks:` to specify which chunks a streaming HTTP client receives from a stub (#629)
