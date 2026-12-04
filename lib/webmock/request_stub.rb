@@ -108,7 +108,7 @@ module WebMock
     end
 
     def then
-      self
+      block_given? ? super : self
     end
 
     def times(number)

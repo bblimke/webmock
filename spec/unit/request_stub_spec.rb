@@ -195,6 +195,14 @@ describe WebMock::RequestStub do
   end
 
   describe "then" do
+    it "yields the stub and returns the block's result" do
+      result = @request_stub.then do |stub|
+        expect(stub).to equal(@request_stub)
+        :block_result
+      end
+      expect(result).to eq(:block_result)
+    end
+
     it "should return stub without any modifications, acting as syntactic sugar" do
       expect(@request_stub.then).to eq(@request_stub)
     end

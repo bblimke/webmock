@@ -8,6 +8,10 @@
 
     Thanks to [sandfortw](https://github.com/sandfortw) for the suggestion
 
+* Run blocks passed to `RequestStub#then` (#1037)
+
+    Previously, `stub.then { |s| s.with(query: hash_including({})) }` silently skipped the block, so the query matcher was never applied. WebMock now yields the stub and returns the block's result. You can still chain responses with `.to_return(...).then.to_raise(...)`.
+
 # 4.2.0
 
 * Add support for `body_chunks:` to specify which chunks a streaming HTTP client receives from a stub (#629)
