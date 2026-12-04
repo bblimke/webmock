@@ -9,6 +9,37 @@ describe WebMock::RequestExecutionVerifier do
     @executed_requests_info = "\n\nThe following requests were made:\n\nexecuted requests\n" + "="*60
   end
 
+  describe "a body mismatch at a recorded endpoint" do
+    before do
+      WebMock::RequestRegistry.instance.put(WebMock::RequestSignature.new(:post, "www.example.com",
+        body: "first\nactual\n", headers: {"Content-Type" => "text/plain"}))
+      @verifier.request_pattern = WebMock::RequestPattern.new(:post, "www.example.com", body: "first\nexpected\n")
+    end
+
+    it "keeps the request history if two recorded requests could explain the failure" do
+      WebMock::RequestRegistry.instance.put(WebMock::RequestSignature.new(:post, "www.example.com", body: "other"))
+      expect(@verifier.matches?).to be false
+      expect(@verifier.failure_message).to include(@executed_requests_info)
+      expect(@verifier.failure_message).not_to include("Body diff")
+    end
+
+    it "keeps the request history when body diffs are hidden" do
+      WebMock.hide_body_diff!
+      expect(@verifier.matches?).to be false
+      expect(@verifier.failure_message).to include(@executed_requests_info)
+      expect(@verifier.failure_message).not_to include("Body diff")
+    ensure
+      WebMock.show_body_diff!
+    end
+
+    it "shows a diff for a body supplied to the RSpec expectation on a stub" do
+      stub = WebMock.stub_request(:post, "www.example.com")
+      expect {
+        expect(stub).to have_been_requested.with(body: "first\nexpected\n")
+      }.to raise_error(RSpec::Expectations::ExpectationNotMetError, /Body diff.*\n-expected\n\+actual/)
+    end
+  end
+
   describe "description" do
 
     it "reports the description" do

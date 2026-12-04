@@ -957,6 +957,17 @@ To make an expectation stricter, give the stub its own conditions, such as `with
 
 WebMock may run a `with` block once for several identical requests and multiply the count, so keep such blocks free of side effects. To look at every request, use [`executed_requests`](#inspecting-the-requests-made).
 
+### Reading a request body diff
+
+If a request expectation matches zero times and one distinct request was made to the expected method and URL, WebMock can show the difference directly. For JSON, `["+", "total", 10]` means the recorded request was missing the expected field `"total": 10`. For multiline XML or plain text, a short diff shows the changed lines:
+
+```diff
+-  <count>10</count>
++  <count>11</count>
+```
+
+The same diffs appear under matching endpoints in an unregistered request error. `WebMock.hide_body_diff!` hides them.
+
 ### Inspecting the requests made
 
 `WebMock.executed_requests` lists every request made since the last `WebMock.reset!` or `WebMock.reset_executed_requests!`, in the order they were made, including repeats. It lets you check what your code sent with plain Ruby.

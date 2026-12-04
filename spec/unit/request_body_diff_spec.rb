@@ -24,6 +24,34 @@ RSpec.describe WebMock::RequestBodyDiff do
     request_signature.body = request_signature_body
   end
 
+  describe "a multiline text diff" do
+    let(:request_stub_body) { "one\ntwo\nthree\n" }
+    let(:request_signature_body) { "one\nthree\nfour\n" }
+
+    before { request_signature.headers = {"Content-Type" => "text/plain"} }
+
+    it "shows a removed line and an added line in document order" do
+      expect(subject.formatted).to eq("Body diff (- expected, + actual):\n-two\n...\n+four\n")
+    end
+
+    it "skips a binary content type even when the bytes look like text" do
+      request_signature.headers = {"Content-Type" => "application/octet-stream"}
+      expect(subject.formatted).to be_nil
+    end
+
+    it "skips invalid text and terminal control characters" do
+      ["one\n\xff".b, "one\n\e[31mred"].each do |body|
+        request_signature.body = body
+        expect(subject.formatted).to be_nil
+      end
+    end
+
+    it "omits a large diff" do
+      request_signature.body = (1..100).to_a.join("\n")
+      expect(subject.formatted).to be_nil
+    end
+  end
+
   describe "#body_diff" do
     context "request signature body that WebMock reads as JSON for matching" do
       it "diffs a body with duplicate keys, without a warning" do

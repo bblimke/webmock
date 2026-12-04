@@ -111,6 +111,23 @@ shared_examples_for "stubbing requests" do |*adapter_info|
     end
 
     describe "based on body" do
+      it "shows the changed XML lines under the stub for the requested endpoint" do
+        url = "http://www.example.com/orders"
+        body = "<order>\n  <count>10</count>\n</order>"
+        stub_request(:post, url).with(body: body)
+        stub_request(:post, "www.example.com/invoices").with(body: body)
+        stub_request(:put, url).with(body: body)
+
+        expect {
+          http_request(:post, url, body: body.sub("10", "11"), headers: {"Content-Type" => "application/xml"})
+        }.to raise_error(WebMock::NetConnectNotAllowedError) { |error|
+          expect(error.message.scan("Body diff")).to eq(["Body diff"])
+          stubs = error.message.split("registered request stubs:").last.split("\nstub_request")
+          order_stub = stubs.find { |snippet| snippet.start_with?(%{(:post, "#{url}")}) }
+          expect(order_stub).to include("Body diff (- expected, + actual):\n-  <count>10</count>\n+  <count>11</count>")
+        }
+      end
+
       it "should match requests if body is the same" do
         stub_request(:post, "www.example.com").with(body: "abc")
         expect(http_request(

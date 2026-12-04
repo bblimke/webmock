@@ -3,6 +3,19 @@ require 'spec_helper'
 describe "errors" do
   describe WebMock::NetConnectNotAllowedError do
     describe "message" do
+      it "shows the JSON diff when a matcher prints in a different encoding" do
+        matcher = Object.new
+        def matcher.pretty_print(printer)
+          printer.text("validité".encode("ISO-8859-1"))
+        end
+        stub_request(:post, "www.example.com").with(body: {value: matcher})
+        signature = WebMock::RequestSignature.new(:post, "www.example.com",
+          body: '{"value":"déjà"}', headers: {"Content-Type" => "application/json"})
+
+        message = WebMock::NetConnectNotAllowedError.new(signature).message
+        expect(message).to include("Body diff:", "validité")
+      end
+
       it "is built when a stub and the request have bodies in incompatible encodings" do
         stub_request(:post, "www.example.com").with(body: "café")
         signature = WebMock::RequestSignature.new(:post, "www.example.org", body: "\xFF\xFE".b)
@@ -71,6 +84,8 @@ describe "errors" do
       end
 
       it "should print body diff if available" do
+        request_signature = WebMock::RequestSignature.new(:post, "www.example.com")
+        request_stub = WebMock::RequestStub.new(:post, "www.example.com").with(body: {"test" => "value"})
         allow(WebMock::StubRegistry.instance).to receive(:request_stubs).and_return([request_stub])
         allow(WebMock::RequestStub).to receive(:from_request_signature).and_return(request_stub)
         allow(WebMock::StubRequestSnippet).to receive(:new).

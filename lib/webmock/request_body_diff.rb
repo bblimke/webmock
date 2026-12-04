@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require "hashdiff"
+require "pp"
+require "stringio"
+require_relative "text_body_diff"
 
 module WebMock
   class RequestBodyDiff
@@ -8,6 +11,22 @@ module WebMock
     def initialize(request_signature, request_stub)
       @request_signature = request_signature
       @request_stub      = request_stub
+    end
+
+    def formatted
+      diff = body_diff
+      unless diff.empty?
+        # StringIO transcodes mixed encodings written by pretty_print.
+        return "Body diff:\n #{PP.pp(diff, StringIO.new(+"")).string}"
+      end
+
+      return unless String === request_stub_body && !request_signature.json_headers?
+      type = Util::ContentType.media_type(request_signature.content_type)
+      return unless type.empty? || type.start_with?("text/") ||
+        Util::ContentType.body_format(type) == :xml
+
+      text = TextBodyDiff.between(request_stub_body, actual_body)
+      "Body diff (- expected, + actual):\n#{text}" if text
     end
 
     def body_diff
@@ -41,7 +60,7 @@ module WebMock
 
     # Bodies are read as WebMock reads them for matching.
     def request_signature_body_hash
-      WebMock::Util::Parsers::JSON.parse(request_signature.body)
+      WebMock::Util::Parsers::JSON.parse(actual_body)
     end
 
     def request_stub_body_hash
@@ -51,13 +70,16 @@ module WebMock
     end
 
     def request_stub_body
-      request_stub.request_pattern &&
-        request_stub.request_pattern.body_pattern &&
-        request_stub.request_pattern.body_pattern.pattern
+      pattern = RequestPattern === request_stub ? request_stub : request_stub.request_pattern
+      pattern&.body_pattern&.pattern
+    end
+
+    def actual_body
+      request_signature.serialized_body || request_signature.body
     end
 
     def request_signature_parseable_json?
-      parseable_json?(request_signature.body)
+      parseable_json?(actual_body)
     end
 
     def request_stub_parseable_json?

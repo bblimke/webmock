@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "pp"
-
 module WebMock
   class RequestSignatureSnippet
 
@@ -54,8 +52,13 @@ module WebMock
     end
 
     def add_body_diff(stub, text)
-      body_diff_str = signature_stub_body_diff(stub)
-      text << "\n\n#{body_diff_str}" unless body_diff_str.empty?
+      pattern = stub.request_pattern
+      return unless RequestPattern === pattern && pattern.body_pattern && pattern.matches_endpoint_for_diff?(request_signature)
+      diff = RequestBodyDiff.new(request_signature, stub).formatted
+      text << "\n\n#{diff}" if diff
+    rescue StandardError
+      # Formatting an optional diff must not replace the request failure.
+      nil
     end
 
     def add_json_body_hint(stub, text)
@@ -73,19 +76,6 @@ module WebMock
     def add_trailing_slash_hint(stub, text)
       difference = TrailingSlashHint.difference(stub.request_pattern, request_signature)
       text << "\n\n#{TrailingSlashHint::STUB_HINTS[difference]}\n" if difference
-    end
-
-    def signature_stub_body_diff(stub)
-      diff = RequestBodyDiff.new(request_signature, stub).body_diff
-      diff.empty? ? "" : "Body diff:\n #{pretty_print_to_string(diff)}"
-    end
-
-    def pretty_print_to_string(string_to_print)
-      StringIO.open("".dup) do |stream|
-        PP.pp(string_to_print, stream)
-        stream.rewind
-        stream.read
-      end
     end
 
   end

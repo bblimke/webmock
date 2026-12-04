@@ -61,6 +61,20 @@ module WebMock
     # an upload captured by that block. Changing the pattern replaces the key.
     attr_reader :match_token
 
+    # A stub stands for its request pattern. An expectation may also have
+    # conditions of its own. Only one part can supply an unambiguous body diff.
+    def self.body_for_diagnostics(pattern)
+      parts = pattern.respond_to?(:patterns) ? pattern.patterns : [pattern]
+      parts = parts.map { |part| RequestStub === part ? part.request_pattern : part }
+      return unless parts.all? { |part| RequestPattern === part && !part.with_block }
+      sources = parts.select(&:body_pattern)
+      [parts, sources.first] if sources.one?
+    end
+
+    def matches_endpoint_for_diff?(signature)
+      method_pattern.matches?(signature.method) && uri_pattern.matches_for_body_diff?(signature.uri)
+    end
+
     def initialize(method, uri, options = {})
       @method_pattern  = MethodPattern.new(method)
       @uri_pattern     = create_uri_pattern(uri)
@@ -208,6 +222,11 @@ module WebMock
       pattern_matches?(uri) && query_params_matches?(uri)
     end
 
+    # Building an error message must not invoke a user's URI or query matcher again.
+    def matches_for_body_diff?(uri)
+      literal_query?(@query_params) && matches?(uri)
+    end
+
     def to_s
       str = pattern_inspect
       str += " with query params #{@query_params.inspect}" if @query_params
@@ -231,6 +250,15 @@ module WebMock
     end
 
     private
+
+    def literal_query?(value)
+      case value
+      when Hash then value.values.all? { |item| literal_query?(item) }
+      when Array then value.all? { |item| literal_query?(item) }
+      when String then value.instance_of?(String)
+      else value.nil? || value.instance_of?(WebMock::Matchers::AnyArgMatcher)
+      end
+    end
 
     def raise_any_query_with_uri_query
       raise ArgumentError, "query: :any can't be combined with a query in the URI #{pattern_inspect}, because no request would match. Remove the query from the URI."
@@ -257,6 +285,12 @@ module WebMock
   end
 
   class URICallablePattern  < URIPattern
+    ANY_URI = ->(_uri) { true }
+
+    def matches_for_body_diff?(uri)
+      @pattern.equal?(ANY_URI) && super
+    end
+
     # A lambda can't be written as Ruby source, so it is shown in quotes, as
     # before.
     def to_snippet

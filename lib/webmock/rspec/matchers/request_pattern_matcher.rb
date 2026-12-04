@@ -88,7 +88,7 @@ module WebMock
 
     private
 
-    ANY_URI = ->(_uri) { true }
+    ANY_URI = URICallablePattern::ANY_URI
     private_constant :ANY_URI
 
     # How the description of conditions starts when nothing was given to

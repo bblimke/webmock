@@ -7,6 +7,21 @@ shared_context "request expectations" do |*adapter_info|
         stub_request(:any, "https://www.example.com")
       end
 
+      it "shows the missing JSON field when verifying one endpoint among several requests" do
+        url = "http://www.example.com/orders"
+        stub_request(:post, url)
+        stub_request(:post, "www.example.com/invoices")
+        http_request(:post, "http://www.example.com/invoices", body: '{"total":99}', headers: {"Content-Type" => "application/json"})
+        http_request(:post, url, body: '{"id":1}', headers: {"Content-Type" => "application/json"})
+
+        expect {
+          assert_requested(:post, url, body: {"id" => 1, "total" => 10})
+        }.to raise_error(WebMock::AssertionFailure.error_class) { |error|
+          expect(error.message).to include("Body diff:", '["+", "total", 10]')
+          expect(error.message).not_to include("invoices")
+        }
+      end
+
       it "should satisfy expectation if request was executed with the same uri and method" do
         expect {
           http_request(:get, "http://www.example.com/")

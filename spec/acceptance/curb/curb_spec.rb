@@ -172,6 +172,20 @@ unless RUBY_PLATFORM =~ /java/
       expect(executed_requests.last.body).to eq("abc")
     end
 
+    it "diffs the uploaded bytes without advancing the stream" do
+      url = "http://example.com/upload"
+      stub_request(:put, url).with(body: "item\n10\n")
+      curl = Curl::Easy.new(url)
+      curl.headers["Content-Type"] = "text/plain"
+      curl.headers["Content-Length"] = "8"
+      stream = StringIO.new("prefix:item\n11\nsuffix")
+      stream.pos = 7
+      expect { curl.http_put(stream) }.to raise_error(WebMock::NetConnectNotAllowedError) { |error|
+        expect(error.message).to include("Body diff (- expected, + actual):\n-10\n+11\n")
+      }
+      expect(stream.pos).to eq(7)
+    end
+
     it "records multipart PUT fields and gives live stubs the original field" do
       url = "http://example.com/upload"
       field = Curl::PostField.content("label", +"hello", "text/plain")

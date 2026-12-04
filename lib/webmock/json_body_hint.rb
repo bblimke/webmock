@@ -56,8 +56,8 @@ module WebMock
     # The body is checked first, since that runs no user code, so URI and
     # header matchers are only evaluated when a hint is otherwise possible.
     def self.applies?(request_pattern, request_signature)
-      patterns, body_pattern = body_pattern_of(request_pattern)
-      return false unless body_pattern && body_differs_only_in_formatting?(body_pattern, request_signature)
+      patterns, source = RequestPattern.body_for_diagnostics(request_pattern)
+      return false unless source && body_differs_only_in_formatting?(source.body_pattern, request_signature)
 
       patterns.all? { |pattern| matches_except_body?(pattern, request_signature) }
     rescue StandardError
@@ -81,39 +81,21 @@ module WebMock
     # method, URI and headers of all of its parts match the request. The
     # body is parsed at most once, and only when a pattern could get the hint.
     def self.invalid_json_hint(request_patterns, request_signature, kind)
-      candidates = request_patterns.filter_map { |request_pattern| body_pattern_of(request_pattern) }
+      candidates = request_patterns.filter_map { |request_pattern| RequestPattern.body_for_diagnostics(request_pattern) }
       # Method patterns run no user code, so they can rule out patterns
       # before the body is parsed.
-      candidates.select! do |patterns, body_pattern|
-        body_pattern.parses_body? && patterns.all? { |pattern| pattern.method_pattern.matches?(request_signature.method) }
+      candidates.select! do |patterns, source|
+        source.body_pattern.parses_body? && patterns.all? { |pattern| pattern.method_pattern.matches?(request_signature.method) }
       end
       return if candidates.empty? || !request_signature.json_headers?
 
       # The body that a hash or array pattern reads, as in BodyPattern#matches?.
       error = parse_error(request_signature.serialized_body || request_signature.body)
-      return unless error && candidates.any? { |patterns, body_pattern| fails_only_on_body?(patterns, body_pattern, request_signature) }
+      return unless error && candidates.any? { |patterns, source| fails_only_on_body?(patterns, source.body_pattern, request_signature) }
 
       format(INVALID_JSON_HINTS.fetch(kind), short_error(error))
     rescue StandardError
       nil
-    end
-
-    # A pattern made of parts that must all match, such as an RSpec expectation
-    # with conditions, responds to #patterns. A stub stands for its pattern.
-    def self.parts_of(request_pattern)
-      parts = request_pattern.respond_to?(:patterns) ? request_pattern.patterns : [request_pattern]
-      parts.map { |part| part.is_a?(RequestStub) ? part.request_pattern : part }
-    end
-
-    # The parts of the pattern and the body pattern of the only part that
-    # declares a body, or nil when none or several do, or when a part has a
-    # block given to with.
-    def self.body_pattern_of(request_pattern)
-      patterns = parts_of(request_pattern)
-      return unless patterns.all? { |pattern| pattern.is_a?(RequestPattern) && pattern.with_block.nil? }
-
-      with_body = patterns.select(&:body_pattern)
-      [patterns, with_body.first.body_pattern] if with_body.size == 1
     end
 
     def self.body_differs_only_in_formatting?(body_pattern, request_signature)
@@ -178,7 +160,7 @@ module WebMock
     rescue ::JSON::JSONError, EncodingError, WebMock::Util::Parsers::ParseError
       nil
     end
-    private_class_method :parts_of, :body_pattern_of, :body_differs_only_in_formatting?, :fails_only_on_body?,
+    private_class_method :body_differs_only_in_formatting?, :fails_only_on_body?,
                          :parse_error, :short_error, :matches_except_body?, :parse_json
   end
 end

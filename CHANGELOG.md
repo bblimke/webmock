@@ -1,5 +1,15 @@
 # Changelog
 
+# Unreleased
+
+* Show which request body fields or lines caused an expectation to fail (#825)
+
+    When `assert_requested` or an RSpec request expectation matches zero requests and one recorded request has the expected method and URL, WebMock shows a short body diff when available. This makes a missing JSON field visible without listing requests to unrelated endpoints.
+
+    For multiline XML and plain text, `-` marks an expected line and `+` marks the line actually sent. Unmatched requests also show body diffs under registered stubs with a matching method and URL.
+
+    Thanks to [Adrian1707](https://github.com/Adrian1707) and [odinhb](https://github.com/odinhb) for the examples.
+
 # 4.3.0
 
 * Allow real requests except to destinations listed in `disallow:` (#1058)

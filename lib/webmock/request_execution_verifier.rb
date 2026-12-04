@@ -55,9 +55,34 @@ module WebMock
 
     def failure_message_phrase(is_negated=false)
       negation = is_negated ? "was not" : "was"
+      diff = body_diff_message if !is_negated && times_executed == 0 && WebMock.show_body_diff?
       "The request #{Util::MessageString.utf8(request_pattern)} #{negation} expected to execute #{quantity_phrase(is_negated)}but it executed #{times(times_executed)}" +
         (is_negated ? "" : json_body_hint + trailing_slash_hint) +
-        self.class.executed_requests_message
+        (diff || self.class.executed_requests_message)
+    end
+
+    # When a single recorded request identifies the mismatch, showing its
+    # diff is more useful than listing every unrelated request in the suite.
+    def body_diff_message
+      parts, source = RequestPattern.body_for_diagnostics(request_pattern)
+      return unless source
+      signature = nil
+      RequestRegistry.instance.requested_signatures.each do |candidate, _count|
+        next unless parts.all? { |part| part.matches_endpoint_for_diff?(candidate) }
+        return if signature
+        signature = candidate
+      end
+      return unless signature
+
+      diff = RequestBodyDiff.new(signature, source).formatted
+      return unless diff && diff.bytesize <= 2000
+
+      uri = Util::URI.strip_default_port_from_uri_string(signature.uri.to_s)
+      actual_request = parts.any?(&:headers_pattern) ? signature : "#{signature.method.upcase} #{uri}"
+      "\n\nRecorded #{Util::MessageString.utf8(actual_request)}\n#{Util::MessageString.utf8(diff)}"
+    rescue StandardError
+      # The ordinary request history is still available if a pattern can't be displayed.
+      nil
     end
 
     # Only when too few requests matched: with too many, declaring the body
