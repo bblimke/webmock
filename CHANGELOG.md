@@ -1,8 +1,8 @@
 # Changelog
 
-# Unreleased
+# 4.3.0
 
-* Block real requests to selected hosts or URLs with `allow_net_connect!(disallow: ...)` (#1058)
+* Allow real requests except to destinations listed in `disallow:` (#1058)
 
     `WebMock.allow_net_connect!(disallow: ["billing.example.com"])` lets tests reach other hosts. When WebMock intercepts a request to the billing host, it raises `WebMock::NetConnectNotAllowedError` unless a stub matches. `disallow:` accepts the same matchers as `allow:`.
 
