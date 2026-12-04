@@ -2,19 +2,19 @@
 
 # Unreleased
 
-* Allow real requests except to destinations listed in `disallow:` (#1058)
+* Block real requests to selected hosts or URLs with `allow_net_connect!(disallow: ...)` (#1058)
 
-    `WebMock.allow_net_connect!(disallow: ["billing.example.com"])` allows real requests to other hosts. Requests to the billing host need a matching stub. The option accepts the same matchers as `allow:`.
+    `WebMock.allow_net_connect!(disallow: ["billing.example.com"])` lets tests reach other hosts. When WebMock intercepts a request to the billing host, it raises `WebMock::NetConnectNotAllowedError` unless a stub matches. `disallow:` accepts the same matchers as `allow:`.
 
     Thanks to [sandfortw](https://github.com/sandfortw) for the suggestion
 
-* Run blocks passed to `RequestStub#then` (#1037)
+* Fix `RequestStub#then` silently ignoring its block (#1037)
 
-    Previously, `stub.then { |s| s.with(query: hash_including({})) }` silently skipped the block, so the query matcher was never applied. WebMock now yields the stub and returns the block's result. You can still chain responses with `.to_return(...).then.to_raise(...)`.
+    Previously, `stub.then { |s| s.with(query: {page: "1"}) }` ignored the block. The stub now requires `page=1`, so a request without it no longer matches. With a block, `then` returns the block's result. Without a block, it still chains responses as before.
 
-* Preserve the order of transfer encodings in stubbed response headers
+* Fix Excon splitting stubbed chunks when `Transfer-Encoding` is `["gzip", "chunked"]`
 
-    With `body_chunks:`, Excon now receives the same chunks whether the `Transfer-Encoding` header is given as `["gzip", "chunked"]` or `"gzip, chunked"`. Previously, WebMock sorted the array, which could split the response into smaller chunks.
+    WebMock now keeps transfer encodings in the order you specify. With `body_chunks: ["ab", "cd"]` and Excon's `chunk_size: 1`, the streaming callback now receives `"ab"` and `"cd"`. Previously it received four single bytes.
 
 # 4.2.0
 

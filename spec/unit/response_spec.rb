@@ -52,6 +52,18 @@ describe WebMock::Response do
     expect(response.headers).to eq('Set-Cookie' => ['sid=old; Max-Age=0', 'sid=new'])
   end
 
+  it "lets an empty Transfer-Encoding override clear the fixture's encodings" do
+    headers = {'Transfer-Encoding' => ['gzip', 'chunked']}
+    response = WebMock::Response.new(headers: headers.merge(transfer_encoding: []))
+    expect(response.headers).to eq('Transfer-Encoding' => [])
+  end
+
+  it "lets an empty Set-Cookie override clear the fixture's cookies" do
+    headers = {'Set-Cookie' => ['a=1', 'b=2']}
+    response = WebMock::Response.new(headers: headers.merge(set_cookie: []))
+    expect(response.headers).to eq('Set-Cookie' => [])
+  end
+
   describe "status" do
     it "should have 200 code and empty message by default" do
       expect(@response.status).to eq([200, ""])

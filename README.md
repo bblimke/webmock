@@ -512,7 +512,7 @@ stub_request(:get, "www.example.com").to_return(raw_response_file.read)
 stub_request(:any, 'www.example.net').
   to_return { |request| {body: request.body} }
 
-RestClient.post('www.example.net', 'abc')    # ===> "abc\n"
+RestClient.post('www.example.net', 'abc')    # ===> "abc"
 ```
 
 ### Responses dynamically evaluated from lambda
@@ -521,7 +521,7 @@ RestClient.post('www.example.net', 'abc')    # ===> "abc\n"
 stub_request(:any, 'www.example.net').
   to_return(lambda { |request| {body: request.body} })
 
-RestClient.post('www.example.net', 'abc')    # ===> "abc\n"
+RestClient.post('www.example.net', 'abc')    # ===> "abc"
 ```
 
 ### Dynamically evaluated raw responses recorded with `curl -is`
@@ -539,7 +539,7 @@ stub_request(:get, "www.example.com").
 stub_request(:any, 'www.example.net').
   to_return(body: lambda { |request| request.body })
 
-RestClient.post('www.example.net', 'abc')    # ===> "abc\n"
+RestClient.post('www.example.net', 'abc')    # ===> "abc"
 ```
 
 ### Rack responses
@@ -607,26 +607,28 @@ WebMock is enabled, as with `Curl::Easy` requests.
 ```ruby
 stub_request(:get, "www.example.com").
   to_return({body: "abc"}, {body: "def"})
-Net::HTTP.get('www.example.com', '/')    # ===> "abc\n"
-Net::HTTP.get('www.example.com', '/')    # ===> "def\n"
+Net::HTTP.get('www.example.com', '/')    # ===> "abc"
+Net::HTTP.get('www.example.com', '/')    # ===> "def"
 
 #after all responses are used the last response will be returned infinitely
 
-Net::HTTP.get('www.example.com', '/')    # ===> "def\n"
+Net::HTTP.get('www.example.com', '/')    # ===> "def"
 ```
 
 ### Multiple responses using chained `to_return()`, `to_raise()` or `to_timeout` declarations
 
 ```ruby
 stub_request(:get, "www.example.com").
-  to_return({body: "abc"}).then.  #then() is just a syntactic sugar
+  to_return({body: "abc"}).then.
   to_return({body: "def"}).then.
   to_raise(MyException)
 
-Net::HTTP.get('www.example.com', '/')    # ===> "abc\n"
-Net::HTTP.get('www.example.com', '/')    # ===> "def\n"
+Net::HTTP.get('www.example.com', '/')    # ===> "abc"
+Net::HTTP.get('www.example.com', '/')    # ===> "def"
 Net::HTTP.get('www.example.com', '/')    # ===> MyException raised
 ```
+
+Without a block, `.then` is optional between responses. With a block, `stub.then { |s| ... }` yields the stub and returns the block's result, just like Ruby's `then`.
 
 ### Specifying number of times given response should be returned
 
@@ -635,9 +637,9 @@ stub_request(:get, "www.example.com").
   to_return({body: "abc"}).times(2).then.
   to_return({body: "def"})
 
-Net::HTTP.get('www.example.com', '/')    # ===> "abc\n"
-Net::HTTP.get('www.example.com', '/')    # ===> "abc\n"
-Net::HTTP.get('www.example.com', '/')    # ===> "def\n"
+Net::HTTP.get('www.example.com', '/')    # ===> "abc"
+Net::HTTP.get('www.example.com', '/')    # ===> "abc"
+Net::HTTP.get('www.example.com', '/')    # ===> "def"
 ```
 
 ### Removing unused stubs
@@ -663,17 +665,17 @@ WebMock.disable_net_connect!
 Net::HTTP.get('www.something.com', '/')    # ===> Failure
 ```
 
-Use `disallow:` to allow real requests except to particular destinations.
+### Block real requests to selected hosts or URLs
 
 ```ruby
 WebMock.allow_net_connect!(disallow: ["billing.example.com"])
 ```
 
-An unstubbed request to `billing.example.com` raises `WebMock::NetConnectNotAllowedError`. A matching stub still works. `disallow:` accepts the same hosts, URLs, regular expressions, and callables as `allow:`. Calling `allow_net_connect!` again replaces the list.
+This allows real requests to other hosts. A request to `billing.example.com` needs a matching stub or it raises `WebMock::NetConnectNotAllowedError`. Each call to `allow_net_connect!` replaces the previous list.
 
-A URL rule matches its exact path and query. For example, a rule for `https://api.example/charge` still allows `https://api.example/charge?id=1`. Use a host rule to cover every request to that host.
+`disallow:` accepts the same hosts, URLs, regular expressions, and callables as `allow:`. A URL with a path matches that exact path and query, so blocking `https://api.example/charge` still allows `https://api.example/charge?id=1`. Use a host name to block every path on that host.
 
-WebMock checks requests it intercepts. When Patron, Curb, or Typhoeus follows a redirect inside libcurl, WebMock checks only the initial request. Use a host rule for direct access to an async-http connection pool. WebMock sees the pool endpoint when handing out the pool.
+When Patron, Curb, or Typhoeus follows redirects inside libcurl, WebMock checks only the initial request. For direct access to an async-http connection pool, use a host rule because WebMock sees only the pool endpoint.
 
 ### External requests can be disabled while allowing localhost
 
@@ -802,15 +804,13 @@ which can be passed to `WebMock.allow_net_connect!` and `WebMock.disable_net_con
 WebMock.allow_net_connect!(net_http_connect_on_start: true)
 ```
 
-This forces WebMock Net::HTTP adapter to always connect on `Net::HTTP.start`. At the time of connection being made there is no information about the request or URL yet, therefore WebMock is not able to decide whether to stub a request or not and all connections are allowed. To enable connections only to a specific domain (e.g. your test server) use:
+With this setting, Net::HTTP opens a connection on `start`, even if a stub later handles the request or `disable_net_connect!` blocks it. To connect on start only for your test server, give its host name.
 
 ```ruby
 WebMock.allow_net_connect!(net_http_connect_on_start: "www.example.com")
 ```
 
-The path is not known when the connection is made, so a URL with a path given here never matches.
-
-With `disallow:`, a matching host also prevents connecting on start. Rules that depend on the request path can block the request once its path is known.
+A host listed in `disallow:` prevents the connection on start. The request path is unknown at that point, so a URL with a path in `net_http_connect_on_start:` never matches. WebMock applies path-specific `disallow:` rules when the request is made.
 
 ## Setting Expectations
 

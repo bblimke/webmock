@@ -35,7 +35,7 @@ module WebMock
 
         ordered = {}
         headers.each do |name, values|
-          next unless values.is_a?(Array) && values.size > 1
+          next unless values.is_a?(Array)
           name = normalize_name(name)
           ordered[name] = values.map(&:to_s) if ORDERED_RESPONSE_HEADERS.include?(name) && normalized[name].is_a?(Array)
         end
