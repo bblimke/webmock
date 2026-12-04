@@ -25,7 +25,7 @@ module WebMock
     # its query are compared: the hint is about the path, and building a
     # failure message must not run code given to with, or raise.
     def self.difference(request_pattern, request_signature)
-      patterns = parts_of(request_pattern)
+      patterns = RequestPattern.parts_of(request_pattern)
       return unless patterns.all? { |pattern| pattern.is_a?(RequestPattern) }
       return unless patterns.first.uri_pattern.is_a?(URIStringPattern)
 
@@ -43,13 +43,5 @@ module WebMock
     rescue StandardError
       nil
     end
-
-    # A pattern made of parts that must all match, such as an RSpec expectation
-    # with conditions, responds to #patterns. A stub stands for its pattern.
-    def self.parts_of(request_pattern)
-      parts = request_pattern.respond_to?(:patterns) ? request_pattern.patterns : [request_pattern]
-      parts.map { |part| part.is_a?(RequestStub) ? part.request_pattern : part }
-    end
-    private_class_method :parts_of
   end
 end

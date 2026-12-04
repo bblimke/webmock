@@ -107,7 +107,7 @@ module WebMock
         @conditions = conditions
       end
 
-      # The parts that must all match, so JsonBodyHint can check each of them.
+      # The parts that must all match, so failure messages can check each of them.
       def patterns
         [@pattern, @conditions]
       end

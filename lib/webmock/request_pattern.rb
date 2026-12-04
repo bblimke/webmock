@@ -61,14 +61,21 @@ module WebMock
     # an upload captured by that block. Changing the pattern replaces the key.
     attr_reader :match_token
 
-    # A stub stands for its request pattern. An expectation may also have
-    # conditions of its own. Only one part can supply an unambiguous body diff.
-    def self.body_for_diagnostics(pattern)
+    # A pattern made of parts that must all match, such as an RSpec expectation
+    # with conditions, responds to #patterns. A stub stands for its pattern.
+    def self.parts_of(pattern)
       parts = pattern.respond_to?(:patterns) ? pattern.patterns : [pattern]
-      parts = parts.map { |part| RequestStub === part ? part.request_pattern : part }
+      parts.map { |part| RequestStub === part ? part.request_pattern : part }
+    end
+
+    # The parts of the pattern and the body pattern of the only part that
+    # declares a body, or nil when none or several do, or when a part has a
+    # block given to with.
+    def self.body_for_diagnostics(pattern)
+      parts = parts_of(pattern)
       return unless parts.all? { |part| RequestPattern === part && !part.with_block }
       sources = parts.select(&:body_pattern)
-      [parts, sources.first] if sources.one?
+      [parts, sources.first.body_pattern] if sources.one?
     end
 
     def matches_endpoint_for_diff?(signature)
@@ -255,6 +262,10 @@ module WebMock
       case value
       when Hash then value.values.all? { |item| literal_query?(item) }
       when Array then value.all? { |item| literal_query?(item) }
+      when WebMock::Matchers::HashArgumentMatcher
+        (value.instance_of?(WebMock::Matchers::HashIncludingMatcher) ||
+          value.instance_of?(WebMock::Matchers::HashExcludingMatcher)) && literal_query?(value.expected)
+      when Regexp then value.instance_of?(Regexp)
       when String then value.instance_of?(String)
       else value.nil? || value.instance_of?(WebMock::Matchers::AnyArgMatcher)
       end

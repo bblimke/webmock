@@ -55,7 +55,6 @@ describe "errors" do
         allow(WebMock::RequestStub).to receive(:from_request_signature).and_return(request_stub)
         allow(WebMock::StubRequestSnippet).to receive(:new).
            with(request_stub).and_return(stub_result)
-        allow_any_instance_of(WebMock::RequestBodyDiff).to receive(:body_diff).and_return({})
 
         expected =  \
           "Real HTTP connections are disabled. Unregistered request: #{request_signature}" \
@@ -111,6 +110,8 @@ describe "errors" do
           WebMock.show_body_diff!
         end
         it "should not show body diff" do
+          request_signature = WebMock::RequestSignature.new(:post, "www.example.com")
+          request_stub = WebMock::RequestStub.new(:post, "www.example.com").with(body: {"test" => "value"})
           allow(WebMock::StubRegistry.instance).to receive(:request_stubs).and_return([request_stub])
           allow(WebMock::RequestStub).to receive(:from_request_signature).and_return(request_stub)
           allow(WebMock::StubRequestSnippet).to receive(:new).
@@ -149,7 +150,6 @@ describe "errors" do
           allow(WebMock::StubRequestSnippet).to receive(:new).
             with(request_stub).and_return(stub_result)
           allow(request_stub).to receive(:request_pattern).and_return(body_pattern)
-          allow_any_instance_of(WebMock::RequestBodyDiff).to receive(:body_diff).and_return({})
 
           expected =  \
             "Real HTTP connections are disabled. Unregistered request: #{request_signature}" \

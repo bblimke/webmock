@@ -31,7 +31,7 @@ RSpec.describe WebMock::RequestBodyDiff do
     before { request_signature.headers = {"Content-Type" => "text/plain"} }
 
     it "shows a removed line and an added line in document order" do
-      expect(subject.formatted).to eq("Body diff (- expected, + actual):\n-two\n...\n+four\n")
+      expect(subject.formatted).to match(/@@ -2 \+1(?:,0)? @@\n-two\n@@ -3(?:,0)? \+3 @@\n\+four\n\z/)
     end
 
     it "skips a binary content type even when the bytes look like text" do
@@ -46,9 +46,51 @@ RSpec.describe WebMock::RequestBodyDiff do
       end
     end
 
-    it "omits a large diff" do
-      request_signature.body = (1..100).to_a.join("\n")
-      expect(subject.formatted).to be_nil
+    it "omits a large diff, of other lines or of the same lines repeated" do
+      [(1..100).to_a.join("\n"), request_stub_body * 5].each do |body|
+        request_signature.body = body
+        expect(subject.formatted).to be_nil
+      end
+    end
+  end
+
+  describe "#formatted_for_expectation" do
+    it "does not start Hashdiff for a large nested array" do
+      request_stub.with(body: {list: (401..800).to_a})
+      request_signature.body = {list: (1..400).to_a}.to_json
+      expect(Hashdiff).not_to receive(:diff)
+      expect(subject.formatted_for_expectation).to be_nil
+    end
+
+    it "leaves wildcard bodies and matcher values to the usual request history" do
+      request_signature.body = '{"id":7,"qty":13}'
+      [{}, {id: 1..9, qty: 12}, {id: hash_including({})}].each do |body|
+        request_stub.with(body: body)
+        expect(subject.formatted_for_expectation).to be_nil
+      end
+    end
+
+    it "only reports numeric differences that would make a Ruby body pattern fail" do
+      request_stub.with(body: {amount: 1})
+      request_signature.body = '{"amount":1.0}'
+      expect(subject.formatted_for_expectation).to be_nil
+
+      request_stub.with(body: {amount: 1, total: 3})
+      request_signature.body = '{"amount":1.0,"total":4}'
+      expect(subject.formatted_for_expectation).to include('["~", "total", 4, 3]')
+      expect(subject.formatted_for_expectation).not_to include("amount")
+    end
+
+    it "diffs a top-level JSON array supplied as a Ruby array" do
+      request_stub.with(body: [1, 2])
+      request_signature.body = "[1,3]"
+      expect(subject.formatted_for_expectation).to include('["-", "[1]", 3]', '["+", "[1]", 2]')
+    end
+
+    it "keeps the original bodies when a dotted key would be ambiguous" do
+      request_stub.with(body: {"user.id" => 1, "user" => {"id" => 1}})
+      request_signature.body = '{"user.id":2,"user":{"id":1}}'
+      expect(subject.formatted_for_expectation).to be_nil
     end
   end
 

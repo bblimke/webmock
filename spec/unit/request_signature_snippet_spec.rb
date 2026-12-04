@@ -79,6 +79,8 @@ RSpec.describe WebMock::RequestSignatureSnippet do
     end
 
     context "when showing the body diff is turned off" do
+      let(:uri) { "https://www.example.com" }
+
       before :each do
         WebMock.hide_body_diff!
       end
@@ -104,6 +106,13 @@ RSpec.describe WebMock::RequestSignatureSnippet do
         expect(result).to eq(
           "stub_request(:get, \"https://www.example.com/\").\n  with(\n    body: #{{"a" => "b"}})\n\nBody diff:\n [[\"-\", \"key\", \"different value\"], [\"+\", \"a\", \"b\"]]\n"
         )
+      end
+
+      it "shows a JSON diff for a matching literal hash_including query" do
+        WebMock.reset!
+        WebMock.stub_request(:get, uri).with(query: hash_including("p" => "1"), body: {"a" => "b"})
+        request_signature.uri = WebMock::Util::URI.normalize_uri("#{uri}?p=1&extra=2")
+        expect(subject.request_stubs).to include("Body diff:")
       end
 
       it "omits JSON diffs for other methods and URLs, including a different query" do

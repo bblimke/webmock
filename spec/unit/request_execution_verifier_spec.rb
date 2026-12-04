@@ -36,7 +36,7 @@ describe WebMock::RequestExecutionVerifier do
       stub = WebMock.stub_request(:post, "www.example.com")
       expect {
         expect(stub).to have_been_requested.with(body: "first\nexpected\n")
-      }.to raise_error(RSpec::Expectations::ExpectationNotMetError, /Body diff.*\n-expected\n\+actual/)
+      }.to fail_with(/Body diff.*\n@@ -2 \+2 @@\n-expected\n\+actual/)
     end
   end
 

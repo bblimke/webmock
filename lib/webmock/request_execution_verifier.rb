@@ -64,8 +64,8 @@ module WebMock
     # When a single recorded request identifies the mismatch, showing its
     # diff is more useful than listing every unrelated request in the suite.
     def body_diff_message
-      parts, source = RequestPattern.body_for_diagnostics(request_pattern)
-      return unless source
+      parts, body_pattern = RequestPattern.body_for_diagnostics(request_pattern)
+      return unless body_pattern
       signature = nil
       RequestRegistry.instance.requested_signatures.each do |candidate, _count|
         next unless parts.all? { |part| part.matches_endpoint_for_diff?(candidate) }
@@ -74,12 +74,12 @@ module WebMock
       end
       return unless signature
 
-      diff = RequestBodyDiff.new(signature, source).formatted
-      return unless diff && diff.bytesize <= 2000
+      diff = RequestBodyDiff.new(signature, body_pattern).formatted_for_expectation
+      return unless diff
 
-      uri = Util::URI.strip_default_port_from_uri_string(signature.uri.to_s)
-      actual_request = parts.any?(&:headers_pattern) ? signature : "#{signature.method.upcase} #{uri}"
-      "\n\nRecorded #{Util::MessageString.utf8(actual_request)}\n#{Util::MessageString.utf8(diff)}"
+      # Without a body and headers, a signature prints as its method and URL.
+      recorded = parts.any?(&:headers_pattern) ? signature : RequestSignature.new(signature.method, signature.uri)
+      "\n\nRecorded #{Util::MessageString.utf8(recorded)}\n#{Util::MessageString.utf8(diff)}"
     rescue StandardError
       # The ordinary request history is still available if a pattern can't be displayed.
       nil

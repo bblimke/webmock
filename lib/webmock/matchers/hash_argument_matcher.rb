@@ -5,6 +5,8 @@ module WebMock
     # Base class for Hash matchers
     # https://github.com/rspec/rspec-mocks/blob/master/lib/rspec/mocks/argument_matchers.rb
     class HashArgumentMatcher
+      attr_reader :expected
+
       def initialize(expected)
         @expected = Hash[WebMock::Util::HashKeysStringifier.stringify_keys!(expected, deep: true).sort]
       end

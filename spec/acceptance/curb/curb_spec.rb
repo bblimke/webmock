@@ -181,7 +181,7 @@ unless RUBY_PLATFORM =~ /java/
       stream = StringIO.new("prefix:item\n11\nsuffix")
       stream.pos = 7
       expect { curl.http_put(stream) }.to raise_error(WebMock::NetConnectNotAllowedError) { |error|
-        expect(error.message).to include("Body diff (- expected, + actual):\n-10\n+11\n")
+        expect(error.message).to include("Body diff (- expected, + actual):\n@@ -2 +2 @@\n-10\n+11\n")
       }
       expect(stream.pos).to eq(7)
     end

@@ -124,7 +124,7 @@ shared_examples_for "stubbing requests" do |*adapter_info|
           expect(error.message.scan("Body diff")).to eq(["Body diff"])
           stubs = error.message.split("registered request stubs:").last.split("\nstub_request")
           order_stub = stubs.find { |snippet| snippet.start_with?(%{(:post, "#{url}")}) }
-          expect(order_stub).to include("Body diff (- expected, + actual):\n-  <count>10</count>\n+  <count>11</count>")
+          expect(order_stub).to include("Body diff (- expected, + actual):\n@@ -2 +2 @@\n-  <count>10</count>\n+  <count>11</count>")
         }
       end
 

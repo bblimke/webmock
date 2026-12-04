@@ -959,14 +959,15 @@ WebMock may run a `with` block once for several identical requests and multiply 
 
 ### Reading a request body diff
 
-If a request expectation matches zero times and one distinct request was made to the expected method and URL, WebMock can show the difference directly. For JSON, `["+", "total", 10]` means the recorded request was missing the expected field `"total": 10`. For multiline XML or plain text, a short diff shows the changed lines:
+If a request expectation matches zero times and one distinct request was made to the expected method and URL, WebMock can show the difference directly. For JSON, `["+", "total", 10]` means the recorded request was missing the expected field `"total": 10`. A `-` entry identifies an unexpected field. A `~` entry shows the recorded and expected values, in that order. For multiline XML or plain text, a short diff gives the line numbers and shows the expected and recorded lines:
 
 ```diff
+@@ -2 +2 @@
 -  <count>10</count>
 +  <count>11</count>
 ```
 
-The same diffs appear under matching endpoints in an unregistered request error. `WebMock.hide_body_diff!` hides them.
+Unregistered request errors show diffs under stubs whose method and URL WebMock can match without rerunning user code. If several distinct requests could explain a failed expectation, WebMock lists the request history. `WebMock.hide_body_diff!` hides body diffs and restores that list for every failed expectation.
 
 ### Inspecting the requests made
 
