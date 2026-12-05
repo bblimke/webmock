@@ -10,6 +10,10 @@
 
     Thanks to [Adrian1707](https://github.com/Adrian1707) and [odinhb](https://github.com/odinhb) for the examples.
 
+* Fix `IOError: ungetbyte failed` when matching a buffered file upload
+
+    Calling `eof?` or reading part of a file before uploading it could make WebMock raise and leave the file at the end. WebMock now matches and records the remaining bytes while preserving the file position. This affects Curb, Patron and em-http-request.
+
 # 4.3.0
 
 * Allow real requests except to destinations listed in `disallow:` (#1058)

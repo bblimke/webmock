@@ -68,13 +68,16 @@ unless RUBY_PLATFORM =~ /java/
       end
     end
 
-    it "preserves pushed-back bytes for both stub matching and the upload reader" do
+    it "preserves pushed-back bytes when the upload is larger than the IO buffer" do
       url = "http://example.com/upload"
-      path = File.expand_path("../../fixtures/test.txt", __dir__)
-      expected = "Z".b + File.binread(path).byteslice(1..-1)
+      payload = "ab".b * 25_000
+      expected = "Z".b + payload.byteslice(1..-1)
       stub_request(:put, url).with(body: expected)
-      File.open(path, "rb") do |file|
-        file.read(1)
+      Tempfile.create("upload") do |file|
+        file.binmode
+        file.write(payload)
+        file.rewind
+        file.getbyte
         file.ungetbyte("Z")
         Curl::Easy.new(url).http_put(file)
         expect(file.read).to eq(expected)

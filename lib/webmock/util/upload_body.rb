@@ -21,30 +21,33 @@ module WebMock
         _, length = headers.find { |name, _| name.to_s.casecmp?('Content-Length') }
         return ''.b if length && length.to_i.zero?
 
-        if gzip
-          # Rewinding a gzip reader loses its pushed-back, uncompressed bytes.
-          # GzipReader#ungetc accepts the whole string, including binary data.
-          pushback = :ungetc
-        elsif source.is_a?(IO)
+        if !gzip && source.is_a?(IO)
           # Flush pending writes before checking the descriptor offset.
           # sysseek rejects buffered input, which IO#pos would discard.
           stream.read(0)
           begin
             position = stream.sysseek(0, IO::SEEK_CUR)
           rescue IOError
-            pushback = :ungetbyte
+            # Save only the buffered prefix, including any pushed-back bytes.
+            # The whole upload may be too large for IO#ungetbyte to restore.
+            buffered ||= ''.b
+            buffered << stream.readpartial(16 * 1024)
+            retry
           end
-        else
+          stream.ungetbyte(buffered) if buffered
+        elsif !gzip
           position = stream.pos
         end
         body = ''.b
         each_chunk(stream, length&.to_i) { |chunk| body << chunk.b }
         body
       ensure
-        if pushback && body && !body.empty?
-          stream.public_send(pushback, body)
+        if gzip && body && !body.empty?
+          # GzipReader#ungetc accepts the whole uncompressed string.
+          stream.ungetc(body)
         elsif position
           stream.seek(position)
+          stream.ungetbyte(buffered) if buffered
         end
       end
 
