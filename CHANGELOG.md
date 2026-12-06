@@ -1,6 +1,6 @@
 # Changelog
 
-# Unreleased
+# 4.4.0
 
 * Show request body differences when `assert_requested` or an RSpec request expectation fails (#825)
 
