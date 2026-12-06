@@ -83,20 +83,20 @@ describe "errors" do
       end
 
       it "should print body diff if available" do
-        request_signature = WebMock::RequestSignature.new(:post, "www.example.com")
+        request_signature = WebMock::RequestSignature.new(:post, "www.example.com",
+          body: '{"test":"other"}', headers: {"Content-Type" => "application/json"})
         request_stub = WebMock::RequestStub.new(:post, "www.example.com").with(body: {"test" => "value"})
         allow(WebMock::StubRegistry.instance).to receive(:request_stubs).and_return([request_stub])
         allow(WebMock::RequestStub).to receive(:from_request_signature).and_return(request_stub)
         allow(WebMock::StubRequestSnippet).to receive(:new).
            with(request_stub).and_return(stub_result)
-        allow_any_instance_of(WebMock::RequestBodyDiff).to receive(:body_diff).and_return(body_diff)
         expected =  \
           "Real HTTP connections are disabled. Unregistered request: #{request_signature}" \
           "\n\nYou can stub this request with the following snippet:" \
           "\n\n#{stub_result}" \
           "\n\nregistered request stubs:" \
           "\n\n#{stub_result}" \
-          "\n\nBody diff:\n [[\"+\", \"test\", \"test2\"], [\"-\", \"test3\"], [\"~\", \"test5\", \"test6\"]]" \
+          "\n\nBody diff:\n  test: expected \"value\", got \"other\"" \
           "\n\n\n============================================================"
         expect(WebMock::NetConnectNotAllowedError.new(request_signature).message).to eq(expected)
       end
@@ -116,7 +116,7 @@ describe "errors" do
           allow(WebMock::RequestStub).to receive(:from_request_signature).and_return(request_stub)
           allow(WebMock::StubRequestSnippet).to receive(:new).
              with(request_stub).and_return(stub_result)
-          expect_any_instance_of(WebMock::RequestBodyDiff).to_not receive(:body_diff)
+          expect(WebMock::RequestBodyDiff).not_to receive(:new)
           expected =  \
             "Real HTTP connections are disabled. Unregistered request: #{request_signature}" \
             "\n\nYou can stub this request with the following snippet:" \
@@ -165,6 +165,5 @@ describe "errors" do
     let(:stub_result)       { double(:stub_result, to_s: rand(10**20).to_s) }
     let(:request_stub)      { double(:request_stub, request_pattern: nil) }
     let(:body_pattern)      { double(:body_pattern, body_pattern: nil)}
-    let(:body_diff)         { [["+", "test", "test2"], ["-", "test3"], ["~", "test5", "test6"]] }
   end
 end

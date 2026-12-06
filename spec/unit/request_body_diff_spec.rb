@@ -77,20 +77,146 @@ RSpec.describe WebMock::RequestBodyDiff do
 
       request_stub.with(body: {amount: 1, total: 3})
       request_signature.body = '{"amount":1.0,"total":4}'
-      expect(subject.formatted_for_expectation).to include('["~", "total", 4, 3]')
+      expect(subject.formatted_for_expectation).to include('total: expected 3, got 4')
       expect(subject.formatted_for_expectation).not_to include("amount")
     end
 
     it "diffs a top-level JSON array supplied as a Ruby array" do
       request_stub.with(body: [1, 2])
       request_signature.body = "[1,3]"
-      expect(subject.formatted_for_expectation).to include('["-", "[1]", 3]', '["+", "[1]", 2]')
+      expect(subject.formatted_for_expectation).to eq("Body diff:\n  [1]: expected 2, got 3\n")
     end
 
-    it "keeps the original bodies when a dotted key would be ambiguous" do
-      request_stub.with(body: {"user.id" => 1, "user" => {"id" => 1}})
-      request_signature.body = '{"user.id":2,"user":{"id":1}}'
+    it "shows both JSON bodies when their rendered length ties the field diff" do
+      fields = "Body diff:\n  a: unexpected field with value \"b\"\n  x: expected \"y\", but the field was missing\n"
+      expected = '{"id":"123456789","x":"y"}'
+      actual = '{"a":"b","id":"123456789"}'
+      request_stub.with(body: expected)
+      request_signature.body = actual
+
+      bodies = "Body mismatch:\n  Expected: #{expected}\n  Got:      #{actual}\n"
+      expect(bodies.length).to eq(fields.length)
+      expect(subject.formatted_for_expectation).to eq(bodies)
+    end
+
+    it "shows just the changed fields when the bodies share a long value" do
+      order = {"description" => "Monthly subscription renewal", "total" => 10, "quantity" => 1}
+      request_stub.with(body: order)
+      request_signature.body = order.merge("total" => 20, "quantity" => 2).to_json
+
+      expect(subject.formatted_for_expectation).to eq(
+        "Body diff:\n  quantity: expected 1, got 2\n  total: expected 10, got 20\n")
+    end
+
+    it "shows a single missing field even when both bodies would take less space" do
+      request_stub.with(body: {a: 1})
+      request_signature.body = '{}'
+      expect(subject.formatted_for_expectation).to include("a: expected 1, but the field was missing")
+    end
+
+    it "shows both arrays when intermediate edit positions would point at other items" do
+      request_stub.with(body: {items: ["a", "b"]})
+      request_signature.body = '{"items":["x","a","y","b","z"]}'
+      expect(subject.formatted_for_expectation).to include(
+        'items: expected ["a","b"], got ["x","a","y","b","z"]')
+    end
+
+    it "names the two original positions of swapped items in a long array" do
+      items = (1..20).map { |i| {"sku" => "SKU-#{i}", "qty" => 1} }
+      sent = items.dup
+      sent[3], sent[5] = sent[5], sent[3]
+      request_stub.with(body: {items: items})
+      request_signature.body = {items: sent}.to_json
+
+      message = <<~DIFF
+        Body diff:
+          items[3]: expected {"qty":1,"sku":"SKU-4"}, got {"qty":1,"sku":"SKU-6"}
+          items[5]: expected {"qty":1,"sku":"SKU-6"}, got {"qty":1,"sku":"SKU-4"}
+      DIFF
+      expect(subject.formatted_for_expectation).to eq(message)
+      expect(subject.formatted).to eq(message)
+    end
+
+    it "shows both arrays when that is shorter than listing the swapped positions" do
+      request_stub.with(body: {items: [1, 2]})
+      request_signature.body = '{"items":[2,1]}'
+      expect(subject.formatted_for_expectation).to eq("Body diff:\n  items: expected [1,2], got [2,1]\n")
+    end
+
+    it "shows literal values as JSON and preserves the spelling of a root value" do
+      request_stub.with(body: 'null')
+      request_signature.body = '{"note":"żółć","extra":null}'
+      expect(subject.formatted_for_expectation).to include(
+        '(root): expected null, got {"extra":null,"note":"żółć"}')
+    end
+
+    it "identifies a single missing array item and preserves its index" do
+      request_stub.with(body: {"items" => [1, nil]})
+      request_signature.body = '{"items":[1]}'
+      expect(subject.formatted_for_expectation).to include("items[1]: expected null, but the item was missing")
+    end
+
+    it "puts corresponding JSON keys in the same order in both bodies" do
+      request_stub.with(body: '{"shared":{"z":0,"a":1},"unused":2}')
+      request_signature.body = '{"added":2,"shared":{"a":3,"z":4}}'
+      expect(subject.formatted_for_expectation).to include(
+        'Expected: {"shared":{"a":1,"z":0},"unused":2}',
+        'Got:      {"added":2,"shared":{"a":3,"z":4}}')
+    end
+
+    it "keeps Ruby matchers out of Expected and Got" do
+      request_stub.with(body: {email: /@/, quantity: 2})
+      request_signature.body = '{"email":"nope","quantity":1}'
+      expect(subject.formatted).to include("email: expected /@/, got", "quantity: expected 2, got 1")
+    end
+
+    it "shows the changed fields when a body has no JSON form" do
+      request_stub.with(body: {"a" => "\xFF".b, "b" => 1})
+      request_signature.body = '{"a":"x","b":2}'
+      expect(subject.formatted_for_expectation).to eq(
+        "Body diff:\n  a: expected \"\\xFF\", got \"x\"\n  b: expected 1, got 2\n")
+    end
+
+    it "preserves a binary key next to a UTF-8 value" do
+      key = "caf\xC3\xA9".b
+      request_stub.with(body: {key => "é"})
+      request_signature.body = "{}"
+      expect(subject.formatted_for_expectation).to include(
+        "[#{key.inspect}]: expected \"é\", but the field was missing")
+    end
+
+    it "quotes literal field names that could be mistaken for an array index or nested path" do
+      request_stub.with(body: {"" => {"user.id" => {"part[0]" => 10}}})
+      request_signature.body = '{"":{"user.id":{}}}'
+      expect(subject.formatted_for_expectation).to include(
+        '[""]["user.id"]["part[0]"]: expected 10, but the field was missing')
+    end
+
+    it "keeps encoding differences visible when both bodies would serialize identically" do
+      latin1 = "é".encode("ISO-8859-1")
+      request_stub.with(body: {a: latin1, b: latin1})
+      request_signature.body = '{"a":"é","b":"é"}'
+      expect(subject.formatted_for_expectation).to include(
+        "a: expected #{latin1.inspect}, got #{"é".to_json}",
+        "b: expected #{latin1.inspect}, got #{"é".to_json}")
+    end
+
+    it "can show both bodies without calling a Ruby value's JSON serializer" do
+      text = +"hello"
+      def text.to_json(*)
+        raise "formatted a user object as JSON"
+      end
+      request_stub.with(body: {a: text, b: 2})
+      request_signature.body = '{"other":3}'
+      expect(subject.formatted_for_expectation).to include('Expected: {"a":"hello","b":2}')
+    end
+
+    it "uses the shorter display under a stub after comparing a large flat object" do
+      fields = (1..128).to_h { |i| ["key#{i}", i] }
+      request_stub.with(body: fields)
+      request_signature.body = '{}'
       expect(subject.formatted_for_expectation).to be_nil
+      expect(subject.formatted).to start_with("Body mismatch:")
     end
   end
 

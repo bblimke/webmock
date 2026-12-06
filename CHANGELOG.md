@@ -2,17 +2,17 @@
 
 # Unreleased
 
-* Show which request body fields or lines caused an expectation to fail (#825)
+* Show request body differences when `assert_requested` or an RSpec request expectation fails (#825)
 
-    Previously, a failed `assert_requested` or RSpec request expectation listed every recorded request. When zero requests match and one distinct request has the expected method and URL, a short body diff can now replace that list. For example, `["+", "total", 10]` shows that the request was missing the expected field `"total": 10`.
+    If your test expects `POST /orders` with `"total": 10` in the JSON body and the request omits that field, the failure message now shows `total: expected 10, but the field was missing`. Previously, you had to find the difference in the request history. WebMock shows a short diff when one distinct request matches the method and URL and its body explains the mismatch.
 
-    For multiline XML and plain text, `-` marks an expected line and `+` marks the line actually sent. The line comparison uses the `diff-lcs` gem. Unmatched requests now omit body diffs for unrelated stubs.
+    For multiline XML and plain text, the diff shows line numbers, with `-` for expected lines and `+` for lines actually sent. This uses the `diff-lcs` gem. Unregistered request errors previously printed JSON differences as arrays such as `["+", "total", 10]`. They now use the same wording and skip stubs with a different method or URL. When several JSON fields differ, both messages show the expected and recorded bodies if that takes no more space than listing the changes.
 
     Thanks to [Adrian1707](https://github.com/Adrian1707) and [odinhb](https://github.com/odinhb) for the examples.
 
-* Fix `IOError: ungetbyte failed` when matching a buffered file upload
+* Fix `IOError: ungetbyte failed` when matching large file uploads
 
-    Calling `eof?` or reading part of a file before uploading it could make WebMock raise and leave the file at the end. WebMock now matches and records the remaining bytes while preserving the file position. This affects Curb, Patron and em-http-request.
+    With Curb, Patron or em-http-request, even calling `file.eof?` before an upload could trigger the error and leave the file at the end. WebMock now matches and records the bytes from the current position and leaves the file ready for the HTTP client to read.
 
 # 4.3.0
 

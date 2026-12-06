@@ -7,6 +7,19 @@ shared_context "request expectations" do |*adapter_info|
         stub_request(:any, "https://www.example.com")
       end
 
+      it "skips body diffs when a request finds a matching stub and its expectations pass" do
+        url = "http://www.example.com/orders"
+        body = { "total" => 10 }
+        stub_request(:post, url).with(body: body)
+        # WebMock tries the most recently registered stub first.
+        stub_request(:post, url).with(body: { "total" => 12 })
+
+        expect(WebMock::RequestBodyDiff).not_to receive(:new)
+        http_request(:post, url, body: '{"total":10}', headers: {"Content-Type" => "application/json"})
+        assert_requested(:post, url, body: body)
+        expect(WebMock).to have_requested(:post, url).with(body: body)
+      end
+
       it "shows the missing JSON field when verifying one endpoint among several requests" do
         url = "http://www.example.com/orders"
         stub_request(:post, url)
@@ -17,7 +30,7 @@ shared_context "request expectations" do |*adapter_info|
         expect {
           assert_requested(:post, url, body: {"id" => 1, "total" => 10})
         }.to raise_error(WebMock::AssertionFailure.error_class) { |error|
-          expect(error.message).to include("Body diff:", '["+", "total", 10]')
+          expect(error.message).to include("Body diff:", 'total: expected 10, but the field was missing')
           expect(error.message).not_to include("invoices")
         }
       end

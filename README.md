@@ -959,7 +959,9 @@ WebMock may run a `with` block once for several identical requests and multiply 
 
 ### Reading a request body diff
 
-If a request expectation matches zero times and one distinct request was made to the expected method and URL, WebMock can show the difference directly. For JSON, `["+", "total", 10]` means the recorded request was missing the expected field `"total": 10`. A `-` entry identifies an unexpected field. A `~` entry shows the recorded and expected values, in that order. For multiline XML or plain text, a short diff gives the line numbers and shows the expected and recorded lines:
+If an expectation fails and one distinct request was made to the expected method and URL, WebMock can show how its body differed. For JSON, each line names the field or array position, for example `total: expected 10, got 12` or `items[3]: expected "SKU-4", got "SKU-5"`. When several values differ, WebMock shows both bodies if that takes no more space than listing the changes.
+
+For multiline XML or plain text, use a string as the expected body. The diff shows the line numbers and the expected and recorded lines.
 
 ```diff
 @@ -2 +2 @@
@@ -967,7 +969,9 @@ If a request expectation matches zero times and one distinct request was made to
 +  <count>11</count>
 ```
 
-Unregistered request errors show diffs under stubs whose method and URL WebMock can match without rerunning user code. If several distinct requests could explain a failed expectation, WebMock lists the request history. `WebMock.hide_body_diff!` hides body diffs and restores that list for every failed expectation.
+If several distinct requests could explain a failed expectation, WebMock lists the request history. You also get the history when a comparison is too large or the expected body uses a partial matcher such as `hash_including`. Use `WebMock.hide_body_diff!` to always show the history for failed expectations.
+
+For an unregistered request, the diff appears beneath each matching method and URL in the stub list. WebMock skips the diff if it would need to call your URL or query matcher again.
 
 ### Inspecting the requests made
 

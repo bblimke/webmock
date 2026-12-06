@@ -104,7 +104,7 @@ RSpec.describe WebMock::RequestSignatureSnippet do
         result = subject.request_stubs
         result.sub!("registered request stubs:\n\n", "")
         expect(result).to eq(
-          "stub_request(:get, \"https://www.example.com/\").\n  with(\n    body: #{{"a" => "b"}})\n\nBody diff:\n [[\"-\", \"key\", \"different value\"], [\"+\", \"a\", \"b\"]]\n"
+          "stub_request(:get, \"https://www.example.com/\").\n  with(\n    body: #{{"a" => "b"}})\n\nBody mismatch:\n  Expected: {\"a\":\"b\"}\n  Got:      {\"key\":\"different value\"}\n"
         )
       end
 
@@ -112,13 +112,13 @@ RSpec.describe WebMock::RequestSignatureSnippet do
         WebMock.reset!
         WebMock.stub_request(:get, uri).with(query: hash_including("p" => "1"), body: {"a" => "b"})
         request_signature.uri = WebMock::Util::URI.normalize_uri("#{uri}?p=1&extra=2")
-        expect(subject.request_stubs).to include("Body diff:")
+        expect(subject.request_stubs).to include("Body mismatch:")
       end
 
       it "omits JSON diffs for other methods and URLs, including a different query" do
         WebMock.stub_request(:post, uri).with(body: {"a" => "b"})
         WebMock.stub_request(:get, uri).with(query: {page: "2"}, body: {"a" => "b"})
-        expect(subject.request_stubs.scan("Body diff:").size).to eq(1)
+        expect(subject.request_stubs.scan(/^Body (?:diff|mismatch):$/).size).to eq(1)
       end
     end
 
