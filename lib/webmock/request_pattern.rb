@@ -106,7 +106,7 @@ module WebMock
 
       token = @match_token
       matched = (@body_pattern.nil? || body_matches?(request_signature)) &&
-        (@headers_pattern.nil? || @headers_pattern.matches?(request_signature.headers)) &&
+        (@headers_pattern.nil? || @headers_pattern.matches_request?(request_signature)) &&
         (@with_block.nil? || @with_block.call(request_signature))
       yield(token, matched) if token && block_given?
       matched
@@ -493,10 +493,13 @@ module WebMock
       end
 
       # WebMock can't parse a multipart body yet, or match one recorded
-      # without its content, as Net::HTTP's set_form is. Other patterns get
+      # without its content, such as a form containing a pipe. Other patterns get
       # the raw body. The check is on the raw content type, so hash patterns
       # still match mixed case multipart content types, as before.
-      assert_non_multipart_body(content_type) if parses_body? || NilClass === body
+      if (parses_body? || NilClass === body) && multipart?(content_type)
+        raise ArgumentError, "WebMock could not record this multipart body to match against" if NilClass === body
+        raise ArgumentError, "WebMock does not support matching body for multipart/form-data requests yet :("
+      end
 
       if (@pattern).is_a?(Hash)
         return true if @pattern.empty?
@@ -569,12 +572,6 @@ module WebMock
     # content types aren't multipart here.
     def multipart?(content_type)
       content_type =~ %r{^multipart/form-data}
-    end
-
-    def assert_non_multipart_body(content_type)
-      if multipart?(content_type)
-        raise ArgumentError.new("WebMock does not support matching body for multipart/form-data requests yet :(")
-      end
     end
 
     # Compare two hashes for equality
@@ -652,6 +649,24 @@ module WebMock
       else
         WebMock::Util::Headers.normalize_headers(pattern) || {}
       end
+    end
+
+    def matches_request?(request)
+      headers = request.headers
+      # set_form supplies the bare media type. Keep matching stubs written
+      # for it while exposing the actual boundary to matchers that ask for it.
+      if request.respond_to?(:multipart_form_content_type) && (media_type = request.multipart_form_content_type)
+        values = hash_matcher? ? expected_headers(@pattern) : @pattern
+        expected = values['Content-Type']
+        matches_media_type = case expected
+        when String then expected == media_type
+        when Regexp then expected.instance_of?(Regexp) && expected.match?(media_type)
+        end
+        if matches_media_type
+          headers = headers.merge('Content-Type' => media_type)
+        end
+      end
+      matches?(headers)
     end
 
     def matches?(headers)

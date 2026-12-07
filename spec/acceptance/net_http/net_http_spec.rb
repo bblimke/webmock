@@ -400,13 +400,136 @@ describe "Net:HTTP" do
       expect(WebMock.executed_requests.last.body).to eq("foo=bar&baz=1+2")
     end
 
-    it "is recorded without a body when it is multipart, as before" do
-      stub_request(:post, "www.example.com/form")
+    it "matches and records the multipart body produced by set_form" do
+      body = "--webmock\r\nContent-Disposition: form-data; name=\"foo\"\r\n\r\nbar\r\n--webmock--\r\n"
+      stub_request(:post, "www.example.com/form").with(body: body)
       Net::HTTP.start("www.example.com") do |http|
         http.request(form_request([["foo", "bar"]], "multipart/form-data", boundary: "webmock"))
       end
 
+      expect(WebMock.executed_requests.last.body).to eq(body)
+    end
+
+    it "records the bytes and generated boundary actually sent, including a binary file" do
+      Tempfile.create(["receipt", ".bin"]) do |file|
+        file.binmode
+        file.write("skip\xFF\x00data".b)
+        file.pos = 4
+        form = [["note", "payment"], ["file", file]]
+        requests = capture_requests do |port|
+          Net::HTTP.start("127.0.0.1", port) { |http| http.request(form_request(form, "multipart/form-data")) }
+        end
+        head, body = requests.first
+        boundary = head[/^Content-Type: multipart\/form-data; boundary=([^\r\n]+)/i, 1]
+        expect(body).to start_with("--#{boundary}\r\n")
+        expect(body).to include(%(filename="#{File.basename(file.path)}"), "\xFF\x00data".b)
+        expect(body).not_to include("skip")
+        signature = WebMock.executed_requests.last
+        expect(signature.body).to eq(body)
+        expect(signature.content_type).to eq("multipart/form-data; boundary=#{boundary}")
+      end
+    end
+
+    it "matches a filename and lets a callback inspect the body without consuming the file" do
+      stream = StringIO.new("prefix:receipt")
+      stream.pos = 7
+      req = Net::HTTP::Get.new("/form")
+      req.set_form([["file", stream, {filename: "receipt.txt"}]], "multipart/form-data")
+      observed = nil
+      WebMock.after_request { |signature, _| observed = signature.body }
+      stub_request(:get, "www.example.com/form").with(body: /filename="receipt\.txt"/)
+      Net::HTTP.start("www.example.com") { |http| http.request(req) }
+      expect(observed).to include("\r\n\r\nreceipt\r\n")
+      expect(stream.pos).to eq(7)
+    ensure
+      WebMock.reset_callbacks
+    end
+
+    it "restores a buffered file larger than the IO buffer, including a pushed-back byte" do
+      Tempfile.create do |file|
+        file.binmode
+        payload = "ab" * 25_000
+        file.write(payload)
+        file.rewind
+        file.getbyte
+        file.ungetbyte("X")
+        expected = "X" + payload[1..-1]
+        stub_request(:post, "www.example.com/form").with(body: /Xbab/)
+        Net::HTTP.start("www.example.com") { |http| http.request(form_request([["file", file]], "multipart/form-data")) }
+        signature = WebMock.executed_requests.last
+        expect(signature.body).to include(expected)
+        expect(signature.to_s).to include("multipart body (#{signature.body.bytesize} bytes)")
+        expect(signature.to_s).not_to include(expected)
+        expect(file.read).to eq(expected)
+      end
+    end
+
+    it "leaves an upload wrapper that advertises read through method_missing to Net::HTTP" do
+      wrapper = Class.new do
+        def respond_to?(name, include_private = false)
+          name == :read || super
+        end
+
+        def method_missing(name, *args)
+          return super unless name == :read
+          (@io ||= StringIO.new("wrapped file")).read(*args)
+        end
+      end.new
+
+      requests = capture_requests do |port|
+        req = form_request([["file", wrapper, {filename: "wrapped.txt"}]], "multipart/form-data")
+        Net::HTTP.start("127.0.0.1", port) { |http| http.request(req) }
+      end
+      expect(requests.first.last).to include("wrapped file")
       expect(WebMock.executed_requests.last.body).to be_nil
+    end
+
+    it "sends Rack the Content-Type boundary needed to parse the form" do
+      stub_request(:post, "www.example.com/form").
+        with(headers: {"Content-Type" => "multipart/form-data; boundary=fixed"}).
+        to_rack(lambda { |env| [200, {}, [Rack::Request.new(env).POST.fetch("note")]] })
+      req = form_request({"note" => "receipt"}, "multipart/form-data", boundary: "fixed")
+      response = Net::HTTP.start("www.example.com") { |http| http.request(req) }
+      expect(response.body).to eq("receipt")
+    end
+
+    it "leaves a pipe for Net::HTTP to read on a real request" do
+      IO.pipe do |reader, writer|
+        writer.write("streamed file")
+        writer.close
+        requests = capture_requests do |port|
+          req = form_request([["file", reader, {filename: "live.txt"}]], "multipart/form-data")
+          Net::HTTP.start("127.0.0.1", port) { |http| http.request(req) }
+        end
+        expect(requests.first.last).to include("\r\n\r\nstreamed file\r\n")
+        expect(WebMock.executed_requests.last.body).to be_nil
+      end
+    end
+
+    it "keeps the encoding of a text field and reads a shared stream only once" do
+      stream = StringIO.new("café")
+      form = [["café", stream], ["second", stream]]
+      requests = capture_requests do |port|
+        Net::HTTP.start("127.0.0.1", port) { |http| http.request(form_request(form, "multipart/form-data")) }
+      end
+      body = requests.first.last
+      expect(body).to include(%(name="café"\r\n\r\ncafé\r\n).b, %(name="second"\r\n\r\n\r\n))
+      expect(WebMock.executed_requests.last.body).to eq(body)
+    end
+
+    it "leaves a transcoding file for Net::HTTP to read as a text field" do
+      Tempfile.create do |file|
+        file.binmode
+        file.write("caf\xE9".b)
+        file.rewind
+        file.set_encoding("ISO-8859-1", "UTF-8")
+        requests = capture_requests do |port|
+          req = form_request([["note", file, {filename: nil}]], "multipart/form-data")
+          Net::HTTP.start("127.0.0.1", port) { |http| http.request(req) }
+        end
+        expect(requests.first.last).to include("café".b)
+        expect(WebMock.executed_requests.last.body).to be_nil
+      end
     end
 
     it "is recorded without a body, and sent whole, when given as an enumerator, which may be read only once" do
@@ -457,6 +580,7 @@ describe "Net:HTTP" do
       end
 
       with_webmock = send_chunked.call
+      expect(WebMock.executed_requests.last.body).to eq(with_webmock.first.last)
       WebMock.disable!
       without_webmock = begin
         send_chunked.call
@@ -484,11 +608,42 @@ describe "Net:HTTP" do
       expect(WebMock.executed_requests.map(&:body)).to eq(["some=first", "some=second"])
     end
 
+    it "matches the bare Content-Type only for requests built with set_form" do
+      url = "www.example.com/form"
+      stub_request(:post, url)
+      req = form_request({"foo" => "bar"}, "multipart/form-data", boundary: "fixed")
+      Net::HTTP.start("www.example.com") do |http|
+        http.request(req)
+        recorded = WebMock.executed_requests.last
+        raw = Net::HTTP::Post.new("/form")
+        raw["Content-Type"] = recorded.content_type
+        http.request(raw, recorded.body)
+      end
+
+      assert_requested(:post, url, headers: {"Content-Type" => "multipart/form-data"}, times: 1)
+      assert_requested(:post, url, headers: {"Content-Type" => "multipart/form-data; boundary=fixed"}, times: 2)
+    end
+
+    it "suggests a stub that matches the next upload with a fresh boundary" do
+      send_form = -> do
+        Net::HTTP.start("www.example.com") { |http| http.request(form_request({"foo" => "bar"}, "multipart/form-data")) }
+      end
+      original = stub_request(:post, "www.example.com/form")
+      send_form.call
+      remove_request_stub(original)
+      signature = WebMock.executed_requests.last
+      suggestion = WebMock::RequestSignatureSnippet.new(signature).request_stub
+      WebMock::StubRegistry.instance.register_request_stub(suggestion)
+      suggestion.to_return(body: "matched")
+      expect(send_form.call.body).to eq("matched")
+    end
+
     it "keeps matching a stub on its Content-Type when sent again" do
       stub_request(:post, "www.example.com/form").with(headers: {"Content-Type" => "multipart/form-data"})
       req = form_request([["foo", "bar"]], "multipart/form-data")
       codes = Array.new(2) { Net::HTTP.start("www.example.com") { |http| http.request(req) }.code }
       expect(codes).to eq(["200", "200"])
+      expect(WebMock.executed_requests.map { |r| r.body.lines.first }.uniq.size).to eq(2)
     end
   end
 

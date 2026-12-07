@@ -1019,9 +1019,9 @@ describe WebMock::RequestPattern do
           expect(bodies).to eq(['filename="a.txt"'])
         end
 
-        it "should raise an error when the body wasn't recorded, as for Net::HTTP's set_form" do
+        it "explains why a raw body pattern cannot match an unrecorded multipart body" do
           ['', nil, /x/].each do |body|
-            expect { pattern(body).matches?(multipart_request(nil)) }.to raise_error(ArgumentError, unsupported)
+            expect { pattern(body).matches?(multipart_request(nil)) }.to raise_error(ArgumentError, /could not record this multipart body/)
           end
         end
 

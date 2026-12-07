@@ -5,12 +5,13 @@ module WebMock
   class RequestSignature
 
     attr_accessor :uri, :body
-    attr_reader :method, :headers, :serialized_body
+    attr_reader :method, :headers, :serialized_body, :multipart_form_content_type
 
     def initialize(method, uri, options = {})
       self.method = method
       self.uri = uri.is_a?(Addressable::URI) ? uri : WebMock::Util::URI.normalize_uri(uri)
       @serialized_body = options[:serialized_body]
+      @multipart_form_content_type = options[:multipart_form_content_type]&.freeze
       assign_options(options)
     end
 
@@ -19,7 +20,11 @@ module WebMock
       string << " #{WebMock::Util::URI.strip_default_port_from_uri_string(self.uri.to_s)}"
       # In UTF-8, so a binary body and a UTF-8 header, or a UTF-16 body,
       # can be joined into the message.
-      string << " with body '#{WebMock::Util::MessageString.utf8(body)}'" if body && body.to_s != ''
+      if @multipart_form_content_type && String === body && body.bytesize > 1024
+        string << " with multipart body (#{body.bytesize} bytes)"
+      elsif body && body.to_s != ''
+        string << " with body '#{WebMock::Util::MessageString.utf8(body)}'"
+      end
       if headers && !headers.empty?
         string << " with headers #{WebMock::Util::MessageString.utf8(WebMock::Util::Headers.sorted_headers_string(headers))}"
       end
@@ -56,13 +61,14 @@ module WebMock
     end
 
     def hash
-      [method, uri, body, headers].hash
+      [method, uri, body, headers, multipart_form_content_type].hash
     end
 
     def eql?(other)
       other.is_a?(RequestSignature) &&
         method == other.method && uri.eql?(other.uri) &&
-        body.eql?(other.body) && headers.eql?(other.headers)
+        body.eql?(other.body) && headers.eql?(other.headers) &&
+        multipart_form_content_type == other.multipart_form_content_type
     end
     alias == eql?
 

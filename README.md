@@ -202,6 +202,8 @@ res = Net::HTTP.start(uri.host, uri.port) do |http|
 end    # ===> Success
 ```
 
+For multipart uploads made with Net::HTTP's `set_form`, use a regexp such as `with(body: /filename="report\.pdf"/)` to match part of the encoded form. WebMock records forms given as hashes or arrays, including uploads from regular files, tempfiles, `StringIO`, and gzip readers over those. A form given as an enumerator, or containing a pipe, a file that transcodes on read, or a custom reader such as `Rack::Test::UploadedFile`, has a `nil` body in WebMock. A real request can still send it.
+
 ### Matching request body against a hash. Body can be URL-Encoded, JSON or XML.
 
 ```ruby

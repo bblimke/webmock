@@ -1,5 +1,19 @@
 # Changelog
 
+# Unreleased
+
+## Fixes that can fail a spec
+
+* Match and record multipart uploads made with Net::HTTP's `set_form` (#959)
+
+    Previously, WebMock recorded these requests with a `nil` body. A stub can now match an uploaded filename with `with(body: /filename="report\.pdf"/)`, and request callbacks receive the file contents and the matching boundary in the `Content-Type` header. For tests that compare the entire body, pass a fixed `boundary:` to `set_form`. Net::HTTP otherwise generates a new boundary for each send.
+
+    If VCR matches on request bodies or headers, use a fixed boundary (for example, `request.set_form(parts, 'multipart/form-data', boundary: 'test-upload')`) and re-record affected cassettes. With a generated boundary, re-recording alone does not restore replay, and `:new_episodes` can send the upload again on every run. VCR's default method and URI matching still works.
+
+    Invalid forms, such as a file upload with a closed file, can now raise the same error in a stubbed request as in a real one. WebMock keeps recorded upload bytes in memory until the request history is reset.
+
+    Thanks to [speckins](https://github.com/speckins) for the report.
+
 # 4.4.1
 
 * Allow `diff-lcs` 2.x so upgrading WebMock no longer forces projects using it back to 1.x (#1155)

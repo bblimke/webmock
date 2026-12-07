@@ -42,13 +42,17 @@ module WebMock
 
     def signature_for_snippet(request_signature)
       headers = request_signature.headers
-      return request_signature unless headers && (headers.keys & SNIPPET_OMITTED_HEADERS).any?
+      form_type = request_signature.multipart_form_content_type if request_signature.respond_to?(:multipart_form_content_type)
+      return request_signature unless form_type || headers && (headers.keys & SNIPPET_OMITTED_HEADERS).any?
+
+      headers = headers.reject { |name, _| SNIPPET_OMITTED_HEADERS.include?(name) }
+      # The next set_form upload can have a different boundary.
+      headers['Content-Type'] = form_type if form_type
 
       # A new signature rather than a copy, which would copy the body, and
       # some bodies, such as Curb's Curl::PostField, can't be copied.
       RequestSignature.new(request_signature.method, request_signature.uri,
-        body: request_signature.body,
-        headers: headers.reject { |name, _| SNIPPET_OMITTED_HEADERS.include?(name) })
+        body: form_type ? nil : request_signature.body, headers: headers)
     end
 
     def add_body_diff(stub, text)

@@ -4,6 +4,7 @@ require 'net/http'
 require 'net/https'
 require 'stringio'
 require File.join(File.dirname(__FILE__), 'net_http_response')
+require_relative 'net_http_multipart_form'
 
 
 module WebMock
@@ -98,6 +99,7 @@ module WebMock
             return super
           end
 
+          request = WebMock::NetHTTPMultipartForm.with_boundary(request, body)
           request_signature = WebMock::NetHTTPUtility.request_signature_from_request(self, request, body)
 
           WebMock::RequestRegistry.instance.put(request_signature)
@@ -327,7 +329,11 @@ module WebMock
       # signature gets the body it sends.
       form = request.instance_variable_get(:@body_data)
       if form && body.nil? && request.body.nil?
-        return WebMock::RequestSignature.new(method, uri, body: form_body(request, form), headers: headers)
+        if WebMock::NetHTTPMultipartForm.form?(request)
+          return WebMock::NetHTTPMultipartForm.signature(method, uri, request, form, headers)
+        end
+        body = URI.encode_www_form(form) if Hash === form || Array === form
+        return WebMock::RequestSignature.new(method, uri, body: body, headers: headers)
       end
 
       if body != nil && body.respond_to?(:read)
@@ -371,18 +377,6 @@ module WebMock
       rescue EOFError
       end
       body
-    end
-
-    # The body Net::HTTPGenericRequest#send_request_with_body_data sends for
-    # a URL encoded form given as a Hash or an Array of pairs, which Net::HTTP
-    # encodes again when it sends the request. A multipart form, or a form
-    # given as another Enumerable, which may be read only once, gets no body,
-    # as before.
-    def self.form_body(request, form)
-      return unless form.is_a?(Hash) || form.is_a?(Array)
-      return if request.content_type =~ /\Amultipart\/form-data\z/i
-
-      URI.encode_www_form(form)
     end
 
     def self.get_uri(net_http, path = nil)
