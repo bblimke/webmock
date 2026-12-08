@@ -1180,12 +1180,9 @@ i.e stubbed headers: `{ 'Header1' => 'Value1'  }`, requested: `{ 'Header1' => 'V
 3. Stubbed request has no headers <br/>
 i.e stubbed headers: `nil`, requested: `{ 'Header1' => 'Value1', 'Header2' => 'Value2' }`
 
-WebMock normalises headers and treats all forms of same headers as equal:
-i.e the following two sets of headers are equal:
+WebMock compares header names ignoring case. String keys preserve underscores, so `"X-Api_Key"` and `"X-Api-Key"` are distinct headers. Symbol keys use Ruby shorthand, so `:content_type` means `Content-Type`. These rules apply to request stubs, assertions and stubbed responses.
 
-`{ "Header1" => "value1", content_length: 123, X_CuStOm_hEAder: :value }`
-
-`{ header1: "value1",  "Content-Length" => 123, "x-cuSTOM-HeAder" => "value" }`
+To specify a literal underscore, write `{ "api_key" => "value" }`. Ruby treats `{ "api_key": "value" }` as a symbol key. When setting headers in your HTTP client, use `"Content-Type"` for the standard header. Some clients send `:content_type` as a literal `content_type` header.
 
 ## Recording real requests and responses and replaying them later
 

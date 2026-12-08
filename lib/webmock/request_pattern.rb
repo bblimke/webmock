@@ -129,7 +129,10 @@ module WebMock
     end
 
     def assign_options(options)
-      options = WebMock::Util::HashKeysStringifier.stringify_keys!(options, deep: true)
+      options = WebMock::Util::HashKeysStringifier.stringify_keys!(options)
+      %w[body query].each do |key|
+        options[key] = WebMock::Util::HashKeysStringifier.stringify_keys!(options[key], deep: true) if options.key?(key)
+      end
       HashValidator.new(options).validate_keys('body', 'headers', 'query', 'basic_auth')
       set_basic_auth_as_headers!(options)
       @body_pattern = BodyPattern.new(options['body']) if options.has_key?('body')
@@ -145,6 +148,7 @@ module WebMock
           raise ArgumentError, "basic_auth can't be combined with headers given as hash_including or " \
                                "hash_excluding. With hash_including, put the Authorization header in it instead."
         end
+        options['headers'] = headers = headers.dup if Hash === headers
         headers['Authorization'] = WebMock::Util::Headers.basic_auth_header(basic_auth[0],basic_auth[1])
       end
     end
@@ -709,7 +713,7 @@ module WebMock
     # normalized as for a plain hash, so they compare with the request's
     # headers. Values compared as text are normalized as in a plain hash.
     def normalize_matcher_headers(matcher)
-      expected_headers(matcher).each_with_object({}) do |(name, value), headers|
+      matcher.original_expected.each_with_object({}) do |(name, value), headers|
         if Array === value && !value.all? { |element| text_value?(element) }
           raise ArgumentError, "Headers given as hash_including or hash_excluding can't have " \
                                "matchers in an array of values, as given for #{name}"

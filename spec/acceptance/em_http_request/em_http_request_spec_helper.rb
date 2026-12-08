@@ -67,14 +67,10 @@ module EMHttpRequestSpecHelper
   private
 
   def extract_response_headers(http)
-    headers = {}
-    if http.response_header
-      http.response_header.each do |k,v|
-        v = v.join(", ") if v.is_a?(Array)
-        headers[k] = v
-      end
-    end
-    headers
+    header = http.response_header
+    return {} unless header
+    fields = header.respond_to?(:raw) ? header.raw : header.transform_keys { |key| key.tr('_', '-') }
+    fields.transform_values { |value| value.is_a?(Array) ? value.join(", ") : value }
   end
 
 end

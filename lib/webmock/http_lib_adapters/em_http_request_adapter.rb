@@ -105,6 +105,14 @@ if defined?(EventMachine::HttpClient)
         end
       end
 
+      # em-http-request exposes response headers with hyphens folded into
+      # underscores. Keep the parser's names for recording, including on
+      # older versions that don't expose HttpResponseHeader#raw.
+      def parse_response_header(headers, version, status)
+        @webmock_response_headers = headers
+        super
+      end
+
       def connection_completed
         @state = :response_header
         send_request(*headers_and_body_processed_by_middleware)
@@ -173,7 +181,7 @@ if defined?(EventMachine::HttpClient)
       def build_webmock_response
         webmock_response = WebMock::Response.new
         webmock_response.status = [response_header.status, response_header.http_reason]
-        webmock_response.headers = response_header
+        webmock_response.headers = @webmock_response_headers
         webmock_response.body = response
         webmock_response
       end

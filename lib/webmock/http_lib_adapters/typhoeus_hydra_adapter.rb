@@ -57,7 +57,7 @@ if defined?(Typhoeus)
           uri = WebMock::Util::URI.heuristic_parse(url)
           uri.path = uri.normalized_path.gsub("[^:]//","/")
 
-          headers = req.options[:headers]
+          headers = req.options[:headers]&.transform_keys(&:to_s)
 
           if req.options[:userpwd]
             headers['Authorization'] = WebMock::Util::Headers.basic_auth_header(req.options[:userpwd])
@@ -95,9 +95,7 @@ if defined?(Typhoeus)
         # uploads, and HEAD, which sends no body. A multipart form, with a
         # file or the multipart option, is sent with a boundary instead, which
         # isn't recorded. Ethon's own form decides whether a form is empty or
-        # multipart, since that differs between Ethon versions. A Content-Type
-        # given as content_type counts as set, since WebMock reads header
-        # names that way, though libcurl then sends both headers. With the
+        # multipart, since that differs between Ethon versions. With the
         # nobody option, or when Ethon can't read the form, such as for a
         # file without a path, no header is recorded, as before.
         def self.add_form_content_type(signature, req)

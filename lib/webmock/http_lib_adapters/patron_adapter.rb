@@ -210,7 +210,7 @@ if defined?(::Patron::Session)
 
           # A copy, so the Authorization header added below for matching is
           # not sent with a real request
-          headers = req.headers.dup
+          headers = req.headers.transform_keys(&:to_s)
 
           if req.credentials
             headers['Authorization'] = WebMock::Util::Headers.basic_auth_header(req.credentials)

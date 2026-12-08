@@ -11,6 +11,17 @@ describe "Net:HTTP" do
 
   let(:port) { WebMockServer.instance.port }
 
+  it "distinguishes underscores from hyphens in request and response headers" do
+    url = "http://www.example.com/"
+    stub_request(:get, url).with(headers: hash_including("X-Api_Key" => "one", "X-Api-Key" => "two")).
+      to_return(headers: {"x-my_header" => "one", "x-my-header" => "two"})
+
+    response = Net::HTTP.get_response(URI(url), {"x-api_key" => "one", "x-api-key" => "two"})
+    expect(response["X-My_Header"]).to eq("one")
+    expect(response["X-My-Header"]).to eq("two")
+    assert_not_requested(:get, url, headers: {"X-Api-Key" => "one"})
+  end
+
   describe "OPTIONS with an asterisk request target" do
     include LocalHTTPServer
 

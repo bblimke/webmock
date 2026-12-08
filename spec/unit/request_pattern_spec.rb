@@ -1524,9 +1524,9 @@ describe WebMock::RequestPattern do
         not_to match(WebMock::RequestSignature.new(:get, "www.example.com", headers: {'Content-Type' => 'image/jpeg'}))
     end
 
-    it "should match even is header keys are declared in different form" do
+    it "matches header keys given in different cases or as Ruby symbols" do
       expect(WebMock::RequestPattern.new(:get, "www.example.com", headers: {'ContentLength' => '8888', 'Content-type' => 'image/png'})).
-        to match(WebMock::RequestSignature.new(:get, "www.example.com", headers: {:ContentLength => 8888, 'content_type' => 'image/png'}))
+        to match(WebMock::RequestSignature.new(:get, "www.example.com", headers: {:ContentLength => 8888, :content_type => 'image/png'}))
     end
 
     it "should match is pattern doesn't have specified headers" do
@@ -1565,7 +1565,7 @@ describe WebMock::RequestPattern do
 
       it "should match when the request has the given headers, with names in any form" do
         expect(pattern(hash_including('custom_header' => 'value', content_length: 8888))).
-          to match(signature('Custom-Header' => 'value', 'Content-Length' => '8888', 'A' => 'a'))
+          to match(signature('Custom_Header' => 'value', 'Content-Length' => '8888', 'A' => 'a'))
         expect(pattern(hash_including('Custom-Header' => 'value'))).not_to match(signature('Custom-Header' => 'other'))
         expect(pattern(hash_including('Custom-Header' => 'value'))).not_to match(signature('A' => 'a'))
       end
@@ -1588,18 +1588,18 @@ describe WebMock::RequestPattern do
         expect(pattern(hash_excluding('Authorization'))).to match(signature('A' => 'a'))
         expect(pattern(hash_excluding('Authorization'))).to match(signature(nil))
         expect(pattern(hash_excluding('Authorization'))).not_to match(signature('Authorization' => 'Bearer 1'))
-        expect(pattern(hash_excluding('x_token' => 'abc'))).to match(signature('X-Token' => 'other'))
-        expect(pattern(hash_excluding('x_token' => 'abc'))).not_to match(signature('X-Token' => 'abc'))
+        expect(pattern(hash_excluding(x_token: 'abc'))).to match(signature('X-Token' => 'other'))
+        expect(pattern(hash_excluding(x_token: 'abc'))).not_to match(signature('X-Token' => 'abc'))
       end
 
       it "should accept WebMock's own matchers" do
-        matcher = WebMock::Matchers::HashIncludingMatcher.new('custom_header' => 'value')
+        matcher = WebMock::Matchers::HashIncludingMatcher.new(custom_header: 'value')
         expect(pattern(matcher)).to match(signature('Custom-Header' => 'value'))
       end
 
       it "should describe itself with the matcher" do
         expect(pattern(hash_including('x_token' => 'abc')).to_s).
-          to eq('GET http://www.example.com/ with headers hash_including({"X-Token" => "abc"})')
+          to eq('GET http://www.example.com/ with headers hash_including({"X_Token" => "abc"})')
         expect(pattern(hash_excluding('Authorization')).to_s).
           to eq('GET http://www.example.com/ with headers hash_excluding("Authorization")')
         expect(pattern(WebMock::API.hash_including('Authorization', 'X-Token' => /\Aab/)).to_s).

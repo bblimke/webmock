@@ -5,9 +5,11 @@ module WebMock
     # Base class for Hash matchers
     # https://github.com/rspec/rspec-mocks/blob/master/lib/rspec/mocks/argument_matchers.rb
     class HashArgumentMatcher
-      attr_reader :expected
+      attr_reader :expected, :original_expected
 
       def initialize(expected)
+        # Header patterns need to distinguish symbol shorthand from literal string keys.
+        @original_expected = expected.dup
         @expected = Hash[WebMock::Util::HashKeysStringifier.stringify_keys!(expected, deep: true).sort]
       end
 

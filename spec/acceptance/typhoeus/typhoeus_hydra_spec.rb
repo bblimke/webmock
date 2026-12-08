@@ -198,13 +198,12 @@ unless RUBY_PLATFORM =~ /java/
           expect(Typhoeus.post("http://www.example.com", body: {a: {b: 1}}).code).to eq(200)
         end
 
-        # content_type counts as Content-Type, since WebMock reads header names
-        # that way, although libcurl then sends both headers.
         it "keeps a Content-Type given in the request" do
           stub_request(:post, "www.example.com")
           Typhoeus.post("http://www.example.com", body: {a: 1}, headers: {"Content-Type" => "application/json"})
           Typhoeus.post("http://www.example.com", body: {a: 1}, headers: {content_type: "text/plain"})
-          expect(executed_requests.map(&:content_type)).to eq(["application/json", "text/plain"])
+          expect(executed_requests.map(&:content_type)).to eq(["application/json", "application/x-www-form-urlencoded"])
+          expect(executed_requests.last.headers["Content_Type"]).to eq("text/plain")
         end
 
         it "records no Content-Type with the nobody option" do

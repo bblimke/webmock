@@ -81,12 +81,9 @@ module WebMock
       end
 
       def self.normalize_name(name)
-        name
-          .to_s
-          .tr(NONSTANDARD_HEADER_DELIMITER, STANDARD_HEADER_DELIMITER)
-          .split(STANDARD_HEADER_DELIMITER)
-          .map!(&:capitalize)
-          .join(STANDARD_HEADER_DELIMITER)
+        spelling = name.to_s
+        spelling = spelling.tr(NONSTANDARD_HEADER_DELIMITER, STANDARD_HEADER_DELIMITER) if Symbol === name
+        spelling.split(/([-_])/).map!(&:capitalize).join
       end
 
     end

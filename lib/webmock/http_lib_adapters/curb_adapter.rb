@@ -309,7 +309,7 @@ if defined?(Curl)
         uri = WebMock::Util::URI.heuristic_parse(self.url)
         uri.path = uri.normalized_path.gsub("[^:]//","/")
 
-        headers = headers_as_hash(self.headers).merge(basic_auth_headers)
+        headers = headers_as_hash(self.headers).transform_keys(&:to_s).merge(basic_auth_headers)
 
         request_body = case method
         when :post, :patch
