@@ -4,27 +4,26 @@
 
 ## Fixes that can fail a spec
 
-* Match and record multipart uploads made with Net::HTTP's `set_form` (#959)
+* Underscores and hyphens now identify different HTTP headers (#474)
 
-    Previously, WebMock recorded these requests with a `nil` body. A stub can now match an uploaded filename with `with(body: /filename="report\.pdf"/)`, and request callbacks receive the file contents and the matching boundary in the `Content-Type` header. For tests that compare the entire body, pass a fixed `boundary:` to `set_form`. Net::HTTP otherwise generates a new boundary for each send.
+    A stub expecting `"X-Api-Key"` used to match a request that sent `"X-Api_Key"`. It now catches that typo. Stubbed responses can return both headers with separate values. Header names are still case-insensitive.
 
-    If VCR matches on request bodies or headers, use a fixed boundary (for example, `request.set_form(parts, 'multipart/form-data', boundary: 'test-upload')`) and re-record affected cassettes. With a generated boundary, re-recording alone does not restore replay, and `:new_episodes` can send the upload again on every run. VCR's default method and URI matching still works.
-
-    Invalid forms, such as a file upload with a closed file, can now raise the same error in a stubbed request as in a real one. WebMock keeps recorded upload bytes in memory until the request history is reset.
-
-    Thanks to [speckins](https://github.com/speckins) for the report.
-
-* Preserve underscores in string header names when matching requests and returning responses (#474)
-
-    A stub for `"X-Api-Key"` previously matched a request that sent `"X-Api_Key"`. WebMock now treats these as distinct headers and keeps both when a response contains both. Names still match regardless of case.
-
-    If a stub or fixture uses the string `"content_type"` to mean `Content-Type`, change it to `"Content-Type"` or the symbol `:content_type`. This matters for response stubs too. Returning a literal `content_type` header can prevent a client from parsing JSON.
-
-    Some HTTP clients, including Excon and Typhoeus, send `:content_type` as a literal `content_type` header. If your application sends JSON, pass `"Content-Type" => "application/json"` to the client so WebMock can match the body as JSON.
-
-    VCR's default method and URI matching still replays old cassettes. Re-record affected cassettes if you match on request headers containing underscores or need the original underscores in a recorded response. With `:new_episodes`, a header mismatch can send a real request until the updated cassette is saved.
+    * **In stubs and fixtures**, if you wrote `"content_type" => "application/json"` to set the standard header, change the key to `"Content-Type"`. The Ruby shorthand `content_type: "application/json"` still works in WebMock. A response stub that keeps the string key `"content_type"` now returns that literal header, so your client may stop parsing the response as JSON.
+    * **In HTTP client code**, clients such as Excon and Typhoeus send `content_type:` with the underscore intact. To send JSON with the standard header, pass `"Content-Type" => "application/json"` to the client.
+    * **With VCR**, old cassettes replay with default matching. Re-record an affected cassette if you match on request headers containing underscores or need an underscore restored in a recorded response. With `:new_episodes`, a mismatch can send a real request until you save the updated cassette.
 
     Thanks to [mikekelly](https://github.com/mikekelly) for the report.
+
+* WebMock now records the body of multipart uploads made with Net::HTTP's `set_form` (#959)
+
+    If your code calls `request.set_form(parts, 'multipart/form-data')`, stubs and callbacks can now inspect the encoded body and its matching `Content-Type` boundary. Previously the body was `nil`. To match a filename, use `with(body: /filename="report\.pdf"/)`.
+
+    * **If you compare the whole body**, pass a fixed boundary, for example `request.set_form(parts, 'multipart/form-data', boundary: 'test-upload')`. Otherwise Net::HTTP generates a different boundary on each send.
+    * **If VCR matches on request bodies or headers**, set that fixed boundary first, then re-record the affected cassettes. With a fresh boundary on every run, even a new recording misses and `:new_episodes` can repeat the real upload. VCR's default method and URI matching still works.
+
+    A stubbed upload can now raise the same error as a real upload if the file is closed. Recorded file contents stay in memory until the request history is reset.
+
+    Thanks to [speckins](https://github.com/speckins) for the report.
 
 # 4.4.1
 
