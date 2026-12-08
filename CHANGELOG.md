@@ -20,6 +20,8 @@
 
     If a stub or fixture uses the string `"content_type"` to mean `Content-Type`, change it to `"Content-Type"` or the symbol `:content_type`. This matters for response stubs too. Returning a literal `content_type` header can prevent a client from parsing JSON.
 
+    Some HTTP clients, including Excon and Typhoeus, send `:content_type` as a literal `content_type` header. If your application sends JSON, pass `"Content-Type" => "application/json"` to the client so WebMock can match the body as JSON.
+
     VCR's default method and URI matching still replays old cassettes. Re-record affected cassettes if you match on request headers containing underscores or need the original underscores in a recorded response. With `:new_episodes`, a header mismatch can send a real request until the updated cassette is saved.
 
     Thanks to [mikekelly](https://github.com/mikekelly) for the report.

@@ -10,7 +10,7 @@ unless RUBY_PLATFORM =~ /java/
   describe "Patron" do
     include PatronSpecHelper
 
-    include_examples "with WebMock"
+    include_examples "with WebMock", :literal_symbol_headers
 
     describe "when custom functionality is used" do
       before(:each) do

@@ -416,6 +416,16 @@ shared_examples_for "stubbing requests" do |*adapter_info|
     end
 
     describe "based on headers" do
+      it "matches symbol header names as sent by the client", if: adapter_info.include?(:literal_symbol_headers) do
+        url = "http://www.example.com/"
+        headers = {"X_Api_Key" => "first", "X-Api-Key" => "second"}
+        stub_request(:get, url).with(headers: headers).to_return(headers: headers)
+
+        response = http_request(:get, url, headers: {x_api_key: "first", "x-api-key" => "second"})
+        expect(response.headers.transform_keys(&:downcase)).to include("x_api_key" => "first", "x-api-key" => "second")
+        assert_requested(:get, url, headers: headers)
+      end
+
       it "should match requests if headers are the same" do
         stub_request(:get, "www.example.com").with(headers: SAMPLE_REQUEST_HEADERS )
         expect(http_request(

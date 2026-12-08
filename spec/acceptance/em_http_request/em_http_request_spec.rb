@@ -58,6 +58,31 @@ unless RUBY_PLATFORM =~ /java/
         end
       end
 
+      describe "recording redirects" do
+        include LocalHTTPServer
+
+        it "records empty headers when the next connection closes before sending a response" do
+          responses = []
+          WebMock.after_request { |_request, response| responses << response }
+          capture_requests(response: "") do |destination|
+            location = "http://127.0.0.1:#{destination}/next"
+            redirect = "HTTP/1.1 302 Found\r\nLocation: #{location}\r\nX_First: yes\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            capture_requests(response: redirect) do |origin|
+              EM.run do
+                request = EM::HttpRequest.new("http://127.0.0.1:#{origin}/").get(redirects: 1)
+                request.callback { EM.stop }
+                request.errback { EM.stop }
+              end
+            end
+          end
+          expect(responses.map { |r| r.status.first }).to eq([302, 0])
+          expect(responses.first.headers).to include("X_First" => "yes")
+          expect(responses.last.headers).to eq({})
+        ensure
+          WebMock.reset_callbacks
+        end
+      end
+
       describe "with middleware" do
 
         it "should work with request middleware" do

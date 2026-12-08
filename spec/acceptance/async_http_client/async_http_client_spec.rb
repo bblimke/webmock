@@ -13,7 +13,8 @@ unless RUBY_PLATFORM =~ /java/
     include_context "with WebMock",
       :no_status_message,
       :no_url_auth,
-      :no_content_length_header
+      :no_content_length_header,
+      :literal_symbol_headers
 
     it 'works' do
       stub_request(:get, 'http://www.example.com')

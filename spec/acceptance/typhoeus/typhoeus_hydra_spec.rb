@@ -12,7 +12,7 @@ unless RUBY_PLATFORM =~ /java/
       Typhoeus::Expectation.clear
     end
 
-    include_context "with WebMock"
+    include_context "with WebMock", :literal_symbol_headers
 
     describe "Typhoeus::Hydra features" do
       before(:each) do
@@ -198,7 +198,7 @@ unless RUBY_PLATFORM =~ /java/
           expect(Typhoeus.post("http://www.example.com", body: {a: {b: 1}}).code).to eq(200)
         end
 
-        it "keeps a Content-Type given in the request" do
+        it "uses the form Content-Type unless the request supplies the hyphenated header" do
           stub_request(:post, "www.example.com")
           Typhoeus.post("http://www.example.com", body: {a: 1}, headers: {"Content-Type" => "application/json"})
           Typhoeus.post("http://www.example.com", body: {a: 1}, headers: {content_type: "text/plain"})

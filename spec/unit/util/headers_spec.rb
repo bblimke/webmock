@@ -8,6 +8,12 @@ describe WebMock::Util::Headers do
     expect(userinfo).to eq("username:secret")
   end
 
+  it "keeps literal underscores distinct from symbol shorthand in response headers" do
+    headers = {"set_cookie" => "literal", set_cookie: ["z=1", "a=2"]}
+    expect(described_class.normalize_response_headers(headers)).
+      to eq("Set_Cookie" => "literal", "Set-Cookie" => ["z=1", "a=2"])
+  end
+
   describe "sorted_headers_string" do
 
     it "should return nice string for hash with string values" do

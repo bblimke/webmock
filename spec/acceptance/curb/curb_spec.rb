@@ -9,7 +9,7 @@ unless RUBY_PLATFORM =~ /java/
   shared_examples_for "Curb" do
     include CurbSpecHelper
 
-    include_examples "with WebMock"
+    include_examples "with WebMock", :literal_symbol_headers
 
     describe "when doing PUTs" do
       it "should stub them" do

@@ -4,7 +4,7 @@ require 'acceptance/excon/excon_spec_helper'
 
 describe "Excon" do
   include ExconSpecHelper
-  include_context "with WebMock", :no_url_auth
+  include_context "with WebMock", :no_url_auth, :literal_symbol_headers
 
   it 'joins Set-Cookie values into one header and lists each in :cookies, as Excon does' do
     cookies = ["z=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT", "a=2"]

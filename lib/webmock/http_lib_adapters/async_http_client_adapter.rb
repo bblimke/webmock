@@ -140,7 +140,7 @@ if defined?(Async::HTTP)
         def build_request_headers(request)
           request.headers.each.each_with_object({}) do |(key, value), headers|
             next if value.nil?
-            (headers[key.downcase] ||= []) << value
+            (headers[key.to_s.downcase] ||= []) << value
           end
         end
 
