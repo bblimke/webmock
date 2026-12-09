@@ -24,7 +24,7 @@ Gem::Specification.new do |s|
 
   s.add_dependency 'addressable', '>= 2.8.0'
   s.add_dependency 'crack', '>= 0.4.6'
-  s.add_dependency 'diff-lcs', '~> 1.3'
+  s.add_dependency 'diff-lcs', ['>= 1.3', '< 3']
   s.add_dependency 'hashdiff', ['>= 0.4.0', '< 2.0.0']
 
   unless RUBY_PLATFORM =~ /java/
