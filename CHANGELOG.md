@@ -1,5 +1,11 @@
 # Changelog
 
+# 4.4.1
+
+* Allow `diff-lcs` 2.x so upgrading WebMock no longer forces projects using it back to 1.x (#1155)
+
+    Thanks to [JulienItard](https://github.com/JulienItard) for the patch.
+
 # 4.4.0
 
 * Show request body differences when `assert_requested` or an RSpec request expectation fails (#825)
