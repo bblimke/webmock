@@ -667,6 +667,95 @@ describe "Net:HTTP" do
     }.to raise_error("both of body argument and HTTPRequest#body set")
   end
 
+  describe "content decoding for a stubbed response" do
+    include LocalHTTPServer
+
+    let(:url) { URI("http://example.com/") }
+    let(:plain) { "a compressed response".b }
+    let(:gzip) { Zlib.gzip(plain) }
+    let(:headers) { {"Content-Encoding" => "gzip", "Content-Length" => gzip.bytesize.to_s} }
+
+    it "returns the same body and headers as a real gzip response on this Net::HTTP version" do
+      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{gzip.bytesize}\r\n\r\n".b + gzip
+      real = nil
+      capture_requests(response: raw) { |port| real = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/")) }
+      stub_request(:get, url).to_return(body: gzip, headers: headers)
+
+      response = Net::HTTP.get_response(url)
+      expect(response.body).to eq(plain)
+      expect(response.body).to eq(real.body)
+      expect(response.to_hash).to eq(real.to_hash)
+    end
+
+    it "leaves gzip bytes and headers intact when the caller supplied Accept-Encoding" do
+      stub_request(:get, url).to_return(body: gzip, headers: headers)
+      response = Net::HTTP.get_response(url, {"Accept-Encoding" => "gzip"})
+      expect(response.body).to eq(gzip)
+      expect(response["Content-Encoding"]).to eq("gzip")
+    end
+
+    it "lets the request block turn decoding on before reading a split deflate stream" do
+      data = Zlib::Deflate.deflate(plain)
+      stub_request(:get, url).to_return(body_chunks: [data[0, 3], data[3..]], headers: {"Content-Encoding" => "deflate"})
+      2.times do
+        received = +""
+        Net::HTTP.get_response(url, {"Accept-Encoding" => "deflate"}) do |response|
+          expect(response.decode_content).to be false
+          expect(response["Content-Encoding"]).to eq("deflate")
+          response.decode_content = true
+          response.read_body { |chunk| received << chunk }
+          expect(response["Content-Encoding"]).to be_nil
+        end
+        expect(received).to eq(plain)
+      end
+    end
+
+    it "can turn automatic decoding off in the block" do
+      stub_request(:get, url).to_return(body: gzip, headers: headers)
+      response = Net::HTTP.get_response(url) { |r| r.decode_content = false }
+      expect(response.body).to eq(gzip)
+      expect(response["Content-Encoding"]).to eq("gzip")
+    end
+
+    it "appends decoded bytes to the supplied destination only once" do
+      stub_request(:get, url).to_return(body: gzip, headers: headers)
+      destination = +"prefix:"
+      response = Net::HTTP.get_response(url) { |r| expect(r.read_body(destination)).to equal(destination) }
+      expect(response.body).to equal(destination)
+      expect(destination).to eq("prefix:" + plain)
+    end
+
+    it "preserves a partial compressed response" do
+      part = gzip[0, 3]
+      stub_request(:get, url).to_return(status: 206, body: part, headers: {
+        "Content-Encoding" => "gzip", "Content-Range" => "bytes 0-2/#{gzip.bytesize}"
+      })
+      response = Net::HTTP.get_response(url)
+      expect(response.body).to eq(part)
+      expect(response["Content-Encoding"]).to eq("gzip")
+    end
+
+    it "leaves the content encoding on a HEAD response" do
+      stub_request(:head, url).to_return(headers: headers)
+      response = Net::HTTP.start(url.host) { |http| http.head("/") }
+      expect(response["Content-Encoding"]).to eq("gzip")
+    end
+
+    it "handles a missing gzip trailer like a real length-delimited response" do
+      truncated = gzip[0...-4]
+      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{truncated.bytesize}\r\n\r\n".b + truncated
+      real = nil
+      capture_requests(response: raw) { |port| real = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/")) }
+      stub_request(:get, url).to_return(body: truncated, headers: headers.merge("Content-Length" => truncated.bytesize.to_s))
+      expect(Net::HTTP.get(url)).to eq(real.body)
+    end
+
+    it "raises when the stub labels plain text as gzip" do
+      stub_request(:get, url).to_return(body: plain, headers: {"Content-Encoding" => "gzip"})
+      expect { Net::HTTP.get(url) }.to raise_error(Zlib::DataError)
+    end
+  end
+
   describe "a stubbed response with body_chunks" do
     let(:url) { URI("http://example.com/") }
 

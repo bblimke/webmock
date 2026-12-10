@@ -193,8 +193,9 @@ module WebMock
 
         def build_net_http_response(webmock_response, request, &block)
           response = Net::HTTPResponse.send(:response_class, webmock_response.status[0].to_s).new("1.0", webmock_response.status[0].to_s, webmock_response.status[1])
+          body_permitted = request.response_body_permitted? && response.class.body_permitted?
           if chunks = webmock_response.body_chunks
-            if request.response_body_permitted? && response.class.body_permitted?
+            if body_permitted
               response.instance_variable_set(:@webmock_body_chunks, chunks)
             end
           elsif response.code != '204'
@@ -210,6 +211,8 @@ module WebMock
 
           response.instance_variable_set(:@read, true)
 
+          response.decode_content = request.decode_content
+          response.instance_variable_set(:@webmock_pending_content_decoding, body_permitted)
           response.uri = request.uri
           response.body_encoding = response_body_encoding if respond_to?(:response_body_encoding)
 
@@ -222,7 +225,7 @@ module WebMock
           webmock_response.raise_error_if_any
 
           yield response if block_given?
-          response.send(:webmock_apply_body_encoding)
+          response.send(:webmock_read_body)
 
           response
         end

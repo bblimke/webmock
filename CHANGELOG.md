@@ -1,5 +1,17 @@
 # Changelog
 
+# Unreleased
+
+## Fixes that can fail a spec
+
+* Net::HTTP now decompresses stubbed gzip and deflate responses as it does real responses (#1002)
+
+    With `to_return(body: Zlib.gzip("hello"), headers: {"Content-Encoding" => "gzip"})`, `Net::HTTP.get(uri)` now returns `"hello"` and the response no longer carries the `Content-Encoding` header. Previously WebMock returned the compressed bytes.
+
+    If your code sets `Accept-Encoding` explicitly, Net::HTTP still returns the compressed bytes. If a stub or VCR cassette labels plain text as gzip, decoding can now raise `Zlib::DataError`. Remove the stale `Content-Encoding` header or supply compressed bytes.
+
+    Thanks to [bdewater](https://github.com/bdewater) for the report.
+
 # 5.1.1
 
 * Replay HTTP/2 and HTTP/3 responses saved with `curl -is` (#1158)

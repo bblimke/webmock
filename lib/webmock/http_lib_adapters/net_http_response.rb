@@ -18,6 +18,7 @@ module Net
   module WebMockHTTPResponse
     def body=(body)
       @webmock_body_chunks = nil
+      @webmock_pending_content_decoding = false
       super
     end
 
@@ -25,22 +26,10 @@ module Net
       if defined?(@__read_body_previously_called) && @__read_body_previously_called
         return super
       end
-      if dest.nil? && block.nil?
-        webmock_apply_body_encoding
-        return @body
-      end
       raise ArgumentError.new("both arg and block given for HTTP method") if dest && block
       return nil if @body.nil? && !@webmock_body_chunks
 
-      dest ||= ::Net::ReadAdapter.new(block)
-      if @webmock_body_chunks
-        @webmock_body_chunks.each { |chunk| dest << chunk.dup }
-      else
-        dest << @body
-      end
-      @body = dest
-      webmock_apply_body_encoding
-      @body
+      webmock_read_body(block ? ::Net::ReadAdapter.new(block) : dest)
     ensure
       # allow subsequent calls to #read_body to proceed as normal, without our hack...
       @__read_body_previously_called = true
@@ -48,6 +37,38 @@ module Net
     end
 
     private
+
+    def webmock_read_body(dest = nil)
+      if @webmock_pending_content_decoding
+        @webmock_pending_content_decoding = false
+        # A stub has no socket. Net::HTTP yields its decoder when it would
+        # inflate a real response, or the (nil) socket for a plain read.
+        inflater do |decoder|
+          webmock_copy_body(dest, decoder)
+          # Net::HTTP leaves this block early after a length-delimited or
+          # chunked read. That affects whether it raises on a missing gzip trailer.
+          break if decoder && (chunked? || self['content-length'])
+        end
+      else
+        webmock_copy_body(dest)
+      end
+      webmock_apply_body_encoding
+      @body
+    end
+
+    def webmock_copy_body(dest, decoder = nil)
+      return unless dest || decoder
+
+      dest ||= +''
+      output = decoder ? decoder.inflate_adapter(dest) : dest
+      if @webmock_body_chunks
+        @webmock_body_chunks.each { |chunk| output << chunk.dup }
+      else
+        output << @body
+      end
+      @body = dest
+      @webmock_body_chunks = nil
+    end
 
     # Net::HTTPResponse#read_body applies the encoding set with #body_encoding=
     # (or Net::HTTP#response_body_encoding=) once, to the body it reads, which
