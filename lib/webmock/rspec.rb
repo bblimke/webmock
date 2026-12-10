@@ -22,11 +22,14 @@ end
 
 require 'webmock/rspec/matchers'
 
+WebMock.enable!
+
 RSPEC_CONFIGURER.configure { |config|
 
   config.include WebMock::API
   config.include WebMock::Matchers
 
+  # A previous suite in the same process may have disabled WebMock.
   config.before(:suite) do
     WebMock.enable!
   end

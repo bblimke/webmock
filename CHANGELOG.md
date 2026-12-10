@@ -4,6 +4,14 @@
 
 ## Fixes that can fail a spec
 
+* RSpec now enables WebMock as soon as you require `webmock/rspec` (#767)
+
+    Previously, RSpec enabled WebMock just before the suite ran. If your app defined a `Net::HTTP` subclass during boot, it could send real requests during a test even when WebMock had a matching stub. Require `webmock/rspec` before loading the app so the subclass inherits from WebMock's version of `Net::HTTP`.
+
+    WebMock now intercepts HTTP calls made during boot, too. Declare any boot-time stubs before loading the app. If a call needs to reach a real host, allow it with `WebMock.disable_net_connect!(allow: "config.example.com")`.
+
+    Thanks to [collimarco](https://github.com/collimarco) for the report.
+
 * Net::HTTP now decompresses stubbed gzip and deflate responses as it does real responses (#1002)
 
     With `to_return(body: Zlib.gzip("hello"), headers: {"Content-Encoding" => "gzip"})`, `Net::HTTP.get(uri)` now returns `"hello"` and the response no longer carries the `Content-Encoding` header. Previously WebMock returned the compressed bytes.
