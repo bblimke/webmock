@@ -132,8 +132,13 @@ module WebMock
               response.extend Net::WebMockHTTPResponse
               # Net::HTTP has read the body and applied its encoding already
               response.instance_variable_set(:@__body_encoding_applied, true)
-              block.call response if block
-              response
+              if block && response['content-encoding'] && request.response_body_permitted? && response.class.body_permitted?
+                response.instance_variable_set(:@webmock_pending_content_decoding, true)
+                response.send(:webmock_reading_body, &block)
+              else
+                block.call response if block
+                response
+              end
             end
             real_request = lambda {
               next super(request, nil, &block) if stream
@@ -211,6 +216,7 @@ module WebMock
 
           response.instance_variable_set(:@read, true)
 
+          response.ignore_eof = ignore_eof if respond_to?(:ignore_eof)
           response.decode_content = request.decode_content
           response.instance_variable_set(:@webmock_pending_content_decoding, body_permitted)
           response.uri = request.uri
@@ -224,10 +230,7 @@ module WebMock
 
           webmock_response.raise_error_if_any
 
-          yield response if block_given?
-          response.send(:webmock_read_body)
-
-          response
+          response.send(:webmock_reading_body, &block)
         end
 
         def build_webmock_response(net_http_response)

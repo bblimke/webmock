@@ -8,7 +8,9 @@
 
     With `to_return(body: Zlib.gzip("hello"), headers: {"Content-Encoding" => "gzip"})`, `Net::HTTP.get(uri)` now returns `"hello"` and the response no longer carries the `Content-Encoding` header. Previously WebMock returned the compressed bytes.
 
-    If your code sets `Accept-Encoding` explicitly, Net::HTTP still returns the compressed bytes. If a stub or VCR cassette labels plain text as gzip, decoding can now raise `Zlib::DataError`. Remove the stale `Content-Encoding` header or supply compressed bytes.
+    If your code sets `Accept-Encoding` explicitly, Net::HTTP returns the compressed bytes unless you set `response.decode_content = true` before reading the body. If your test used `Zlib.gunzip(Net::HTTP.get(uri))` to compensate for the old behavior, remove the extra `gunzip`.
+
+    If a stub or VCR cassette labels plain text as gzip (for example, output saved with `curl --compressed -is`), decoding can now raise `Zlib::DataError: incorrect header check`. Remove the stale `Content-Encoding` header or supply compressed bytes.
 
     Thanks to [bdewater](https://github.com/bdewater) for the report.
 

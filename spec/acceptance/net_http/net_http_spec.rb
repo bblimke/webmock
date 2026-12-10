@@ -675,10 +675,15 @@ describe "Net:HTTP" do
     let(:gzip) { Zlib.gzip(plain) }
     let(:headers) { {"Content-Encoding" => "gzip", "Content-Length" => gzip.bytesize.to_s} }
 
+    def real_gzip_response(body, &block)
+      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{body.bytesize}\r\n\r\n".b + body
+      response = nil
+      capture_requests(response: raw) { |port| response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/"), &block) }
+      response
+    end
+
     it "returns the same body and headers as a real gzip response on this Net::HTTP version" do
-      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{gzip.bytesize}\r\n\r\n".b + gzip
-      real = nil
-      capture_requests(response: raw) { |port| real = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/")) }
+      real = real_gzip_response(gzip)
       stub_request(:get, url).to_return(body: gzip, headers: headers)
 
       response = Net::HTTP.get_response(url)
@@ -743,11 +748,98 @@ describe "Net:HTTP" do
 
     it "handles a missing gzip trailer like a real length-delimited response" do
       truncated = gzip[0...-4]
-      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{truncated.bytesize}\r\n\r\n".b + truncated
-      real = nil
-      capture_requests(response: raw) { |port| real = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/")) }
+      real = real_gzip_response(truncated)
       stub_request(:get, url).to_return(body: truncated, headers: headers.merge("Content-Length" => truncated.bytesize.to_s))
       expect(Net::HTTP.get(url)).to eq(real.body)
+    end
+
+    it "can decode a buffered real response without changing the bytes recorded for replay" do
+      recorded = nil
+      WebMock.after_request(real_requests_only: true) { |_, response| recorded = response }
+      read = lambda do |uri|
+        result = +""
+        response = Net::HTTP.get_response(uri, {"Accept-Encoding" => "gzip"}) do |r|
+          r.decode_content = true
+          r.read_body { |chunk| result << chunk }
+        end
+        [result, response["Content-Encoding"]]
+      end
+
+      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{gzip.bytesize}\r\n\r\n".b + gzip
+      capture_requests(response: raw) do |port|
+        expect(read.call(URI("http://127.0.0.1:#{port}/"))).to eq([plain, nil])
+      end
+      expect(recorded.body).to eq(gzip)
+      expect(recorded.headers["Content-Encoding"]).to eq("gzip")
+      stub_request(:get, url).to_return(body: recorded.body, headers: recorded.headers)
+      expect(read.call(url)).to eq([plain, nil])
+    ensure
+      WebMock.reset_callbacks
+    end
+
+    it "uses the Content-Length at the start of a compressed read" do
+      stub_request(:get, url).to_return(body: gzip, headers: headers)
+      response = Net::HTTP.get_response(url) { |r| r["Content-Length"] = "0" }
+      expect(response.body).to be_empty
+
+      truncated = gzip[0...-4]
+      stub_request(:get, url).to_return(body: truncated, headers: headers.merge("Content-Length" => truncated.bytesize.to_s))
+      expect {
+        Net::HTTP.get_response(url) { |r| r.read_body { r.delete("Content-Length") } }
+      }.not_to raise_error
+    end
+
+    it "cannot return encoded bytes as a completed body after an interrupted decode" do
+      interrupt = proc { |r| r.read_body { break } }
+      native_error = nil
+      expect { real_gzip_response(gzip, &interrupt) }.to raise_error { |e| native_error = e.class }
+      [{body: gzip}, {body_chunks: [gzip]}].each do |body|
+        stub_request(:get, url).to_return(body.merge(headers: headers))
+        expect { Net::HTTP.get_response(url, &interrupt) }.to raise_error(native_error)
+        expect(Net::HTTP.get(url)).to eq(plain)
+      end
+    end
+
+    it "does not return a malformed body as a successful read after a rescued decoding error" do
+      retry_read = proc do |r|
+        expect { r.body }.to raise_error(Zlib::DataError)
+        r.body
+      end
+      native_error = nil
+      expect { real_gzip_response(plain, &retry_read) }.to raise_error { |e| native_error = e.class }
+      stub_request(:get, url).to_return(body: plain, headers: headers.merge("Content-Length" => plain.bytesize.to_s))
+      expect { Net::HTTP.get_response(url, &retry_read) }.to raise_error(native_error)
+    end
+
+    it "raises on a missing gzip trailer like a real response that ends when the connection closes" do
+      truncated = gzip[0...-4]
+      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nConnection: close\r\n\r\n".b + truncated
+      expect {
+        capture_requests(response: raw) { |port| Net::HTTP.get(URI("http://127.0.0.1:#{port}/")) }
+      }.to raise_error(Zlib::BufError)
+      stub_request(:get, url).to_return(body: truncated, headers: {"Content-Encoding" => "gzip"})
+      expect { Net::HTTP.get(url) }.to raise_error(Zlib::BufError)
+    end
+
+    it "handles a missing gzip trailer like a real chunked response" do
+      truncated = gzip[0...-4]
+      raw = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n".b +
+        "#{truncated.bytesize.to_s(16)}\r\n".b + truncated + "\r\n0\r\n\r\n".b
+      real = nil
+      capture_requests(response: raw) { |port| real = Net::HTTP.get(URI("http://127.0.0.1:#{port}/")) }
+      stub_request(:get, url).to_return(body_chunks: [truncated], headers: {"Content-Encoding" => "gzip", "Transfer-Encoding" => "chunked"})
+      expect(Net::HTTP.get(url)).to eq(real)
+    end
+
+    it "leaves the content encoding on a 304 response" do
+      stub_request(:get, url).to_return(status: 304, headers: {"Content-Encoding" => "gzip"})
+      expect(Net::HTTP.get_response(url)["Content-Encoding"]).to eq("gzip")
+    end
+
+    it "does not decode a body assigned in the request block" do
+      stub_request(:get, url).to_return(body: gzip, headers: headers)
+      response = Net::HTTP.get_response(url) { |r| r.body = "replaced" }
+      expect(response.body).to eq("replaced")
     end
 
     it "raises when the stub labels plain text as gzip" do

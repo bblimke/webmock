@@ -23,52 +23,95 @@ module Net
     end
 
     def read_body(dest = nil, &block)
-      if defined?(@__read_body_previously_called) && @__read_body_previously_called
+      if @__read_body_previously_called
         return super
       end
-      raise ArgumentError.new("both arg and block given for HTTP method") if dest && block
-      return nil if @body.nil? && !@webmock_body_chunks
-
-      webmock_read_body(block ? ::Net::ReadAdapter.new(block) : dest)
-    ensure
-      # allow subsequent calls to #read_body to proceed as normal, without our hack...
+      dest = procdest(dest, block) if dest || block
       @__read_body_previously_called = true
-      @webmock_body_chunks = nil if @body
+      webmock_read_body(dest)
+    ensure
+      @webmock_body_chunks = nil if @body && @__read_body_previously_called
     end
 
     private
 
+    def webmock_reading_body(&block)
+      block.call(self) if block
+      webmock_read_body
+      self
+    ensure
+      @socket = nil
+    end
+
     def webmock_read_body(dest = nil)
       if @webmock_pending_content_decoding
         @webmock_pending_content_decoding = false
-        # A stub has no socket. Net::HTTP yields its decoder when it would
-        # inflate a real response, or the (nil) socket for a plain read.
-        inflater do |decoder|
-          webmock_copy_body(dest, decoder)
-          # Net::HTTP leaves this block early after a length-delimited or
-          # chunked read. That affects whether it raises on a missing gzip trailer.
-          break if decoder && (chunked? || self['content-length'])
+        webmock_prepare_content_decoding
+      end
+
+      if !@read
+        # Use Net::HTTP's reader for framing, inflation and partial reads.
+        stream_check
+        dest ||= +''.b
+        read_body_0(dest)
+        @body = dest
+        @read = true
+        @socket = nil
+      elsif dest && (@body || @webmock_body_chunks)
+        if @webmock_body_chunks
+          @webmock_body_chunks.each { |chunk| dest << chunk.dup }
+        else
+          dest << @body
         end
-      else
-        webmock_copy_body(dest)
+        @body = dest
+        @webmock_body_chunks = nil
+      elsif @webmock_body_chunks && @body.nil?
+        @body = @webmock_body_chunks.join('').force_encoding(Encoding::BINARY)
       end
       webmock_apply_body_encoding
       @body
     end
 
-    def webmock_copy_body(dest, decoder = nil)
-      return unless dest || decoder
+    def webmock_prepare_content_decoding
+      return unless Net::HTTP::HAVE_ZLIB && decode_content && !self['content-range']
 
-      dest ||= +''
-      output = decoder ? decoder.inflate_adapter(dest) : dest
-      if @webmock_body_chunks
-        @webmock_body_chunks.each { |chunk| output << chunk.dup }
-      else
-        output << @body
+      case self['content-encoding']&.downcase
+      when 'gzip', 'x-gzip', 'deflate'
+        @socket = Net::BufferedIO.new(EncodedBodyIO.new(@webmock_body_chunks || [@body], chunked?))
+        @webmock_body_chunks = @body = nil
+        @read = false
+        @body_exist = true
+        @__body_encoding_applied = false
+      when 'identity', 'none'
+        delete 'content-encoding'
       end
-      @body = dest
-      @webmock_body_chunks = nil
     end
+
+    # Feed the encoded entity to Net::BufferedIO without joining all chunks.
+    # WebMock stores payload bytes, so restore HTTP chunk framing when requested.
+    class EncodedBodyIO < StringIO
+      def initialize(chunks, chunked)
+        super(''.b)
+        @segments = Enumerator.new do |segments|
+          chunks.each do |chunk|
+            next if chunk.empty?
+            segments << "#{chunk.bytesize.to_s(16)}\r\n" if chunked
+            segments << chunk
+            segments << "\r\n" if chunked
+          end
+          segments << "0\r\n\r\n" if chunked
+        end
+      end
+
+      def read_nonblock(length, dest = nil, exception: true)
+        self.string = @segments.next while eof?
+        super
+      rescue StopIteration
+        raise EOFError if exception
+        nil
+      end
+    end
+    private_constant :EncodedBodyIO
 
     # Net::HTTPResponse#read_body applies the encoding set with #body_encoding=
     # (or Net::HTTP#response_body_encoding=) once, to the body it reads, which
@@ -76,7 +119,6 @@ module Net
     # without reading, so apply the encoding the first time the body is read
     # or when the request block returns, and ignore later changes to it.
     def webmock_apply_body_encoding
-      @body = @webmock_body_chunks.join('').force_encoding(Encoding::BINARY) if @webmock_body_chunks && @body.nil?
       return if defined?(@__body_encoding_applied) && @__body_encoding_applied
       @__body_encoding_applied = true
 
