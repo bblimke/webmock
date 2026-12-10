@@ -1,6 +1,6 @@
 # Changelog
 
-# Unreleased
+# 5.0.0
 
 ## Fixes that can fail a spec
 
