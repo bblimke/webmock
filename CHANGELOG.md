@@ -1,6 +1,6 @@
 # Changelog
 
-# Unreleased
+# 5.1.0
 
 * Allow Selenium driver requests while keeping other real requests blocked (#783)
 
