@@ -169,7 +169,7 @@ if defined?(Curl)
 
         webmock_response = WebMock::StubRegistry.instance.response_for_request(
           request_signature, record: recorded)
-        unless webmock_response || WebMock.net_connect_allowed?(request_signature.uri)
+        unless webmock_response || WebMock.net_connect_allowed?(request_signature.uri, request_signature)
           raise WebMock::NetConnectNotAllowedError.new(request_signature)
         end
         [request_signature, webmock_response]

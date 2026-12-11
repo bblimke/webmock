@@ -63,7 +63,7 @@ if defined?(Manticore)
                 WebMock::CallbackRegistry.invoke_callbacks({lib: :manticore, real_request: false}, request_signature, webmock_response)
               end
 
-            elsif real_request_allowed?(request_signature.uri)
+            elsif WebMock.net_connect_allowed?(request_signature.uri, request_signature)
               manticore_response = Manticore::Response.new(self, request, context, &block)
               manticore_response.on_complete do |completed_response|
                 webmock_response = generate_webmock_response(completed_response)
@@ -79,10 +79,6 @@ if defined?(Manticore)
 
           def registered_response_for(request_signature)
             WebMock::StubRegistry.instance.response_for_request(request_signature)
-          end
-
-          def real_request_allowed?(uri)
-            WebMock.net_connect_allowed?(uri)
           end
 
           def generate_webmock_request_signature(request, context)

@@ -15,6 +15,11 @@ module WebMock
       assign_options(options)
     end
 
+    def selenium_user_agent?
+      agent = headers && headers['User-Agent']
+      agent.is_a?(String) && agent.encoding.ascii_compatible? && agent.start_with?('selenium/')
+    end
+
     def to_s
       string = "#{self.method.to_s.upcase}".dup
       string << " #{WebMock::Util::URI.strip_default_port_from_uri_string(self.uri.to_s)}"

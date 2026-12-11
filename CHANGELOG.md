@@ -1,5 +1,11 @@
 # Changelog
 
+# Unreleased
+
+* Allow Selenium driver requests while keeping other real requests blocked (#783)
+
+    Use `WebMock.disable_net_connect!(allow: :selenium)` for a local driver on a dynamic port or a remote Grid. WebMock allows requests whose `User-Agent` starts with `selenium/`. With `selenium-webdriver` 4.55.0 or newer this includes driver startup and shutdown.
+
 # 5.0.0
 
 ## Fixes that can fail a spec

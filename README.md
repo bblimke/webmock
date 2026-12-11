@@ -675,7 +675,7 @@ WebMock.allow_net_connect!(disallow: ["billing.example.com"])
 
 This allows real requests to other hosts. A request to `billing.example.com` needs a matching stub or it raises `WebMock::NetConnectNotAllowedError`. Each call to `allow_net_connect!` replaces the previous list.
 
-`disallow:` accepts the same hosts, URLs, regular expressions, and callables as `allow:`. A URL with a path matches that exact path and query, so blocking `https://api.example/charge` still allows `https://api.example/charge?id=1`. Use a host name to block every path on that host.
+`disallow:` accepts the same hosts, URLs, regular expressions, callables and `:selenium` rule as `allow:`. A URL with a path matches that exact path and query, so blocking `https://api.example/charge` still allows `https://api.example/charge?id=1`. Use a host name to block every path on that host.
 
 When Patron, Curb, or Typhoeus follows redirects inside libcurl, WebMock checks only the initial request. For direct access to an async-http connection pool, use a host rule because WebMock sees only the pool endpoint.
 
@@ -688,6 +688,16 @@ Net::HTTP.get('www.something.com', '/')    # ===> Failure
 
 Net::HTTP.get('localhost:9887', '/')    # ===> Allowed. Perhaps to Selenium?
 ```
+
+### Allow Selenium to reach its driver
+
+```ruby
+WebMock.disable_net_connect!(allow: :selenium)
+```
+
+This allows requests with a `User-Agent` starting with `selenium/` on any host or port. It works with a local driver on a dynamic port or a remote Selenium Grid. Other requests still need a stub or their own entry in `allow:`. You can combine rules, for example `allow: [:selenium, "api.example.test"]`.
+
+Use `selenium-webdriver` 4.55.0 or newer for driver startup and shutdown to carry the Selenium user agent too. If you replace that user agent, keep the prefix or allow your driver's address. Capybara's own `GET /__identify__` check needs a separate allowance for the application server.
 
 ### External requests can be disabled while allowing specific requests
 

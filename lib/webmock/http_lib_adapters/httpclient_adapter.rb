@@ -112,7 +112,7 @@ if defined?(::HTTPClient)
         # Return the response, as HTTPClient#do_get_block does. Libraries that
         # wrap the method to trace requests read its result.
         response
-      elsif WebMock.net_connect_allowed?(request_signature.uri)
+      elsif WebMock.net_connect_allowed?(request_signature.uri, request_signature)
         clone(freeze: false).send_prepared_sync_request(req, proxy, conn, filters, request_signature, &block)
       else
         raise WebMock::NetConnectNotAllowedError.new(request_signature)
@@ -127,7 +127,7 @@ if defined?(::HTTPClient)
       WebMock::RequestRegistry.instance.put(request_signature)
 
       webmock_response = WebMock::StubRegistry.instance.response_for_request(request_signature)
-      unless webmock_response || WebMock.net_connect_allowed?(request_signature.uri)
+      unless webmock_response || WebMock.net_connect_allowed?(request_signature.uri, request_signature)
         raise WebMock::NetConnectNotAllowedError.new(request_signature)
       end
 

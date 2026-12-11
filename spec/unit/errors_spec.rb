@@ -161,7 +161,7 @@ describe "errors" do
       end
     end
 
-    let(:request_signature) { double(:request_signature, to_s: rand(10**20).to_s, headers: nil) }
+    let(:request_signature) { WebMock::RequestSignature.new(:get, "https://example.test/") }
     let(:stub_result)       { double(:stub_result, to_s: rand(10**20).to_s) }
     let(:request_stub)      { double(:request_stub, request_pattern: nil) }
     let(:body_pattern)      { double(:body_pattern, body_pattern: nil)}

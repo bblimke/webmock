@@ -31,6 +31,23 @@ shared_context "allowing and disabling net connect" do |*adapter_info|
       end
     end
 
+    describe "with the Selenium exception" do
+      let(:selenium_headers) { {"User-Agent" => "selenium/4.55.0 (ruby linux)"} }
+
+      it "allows Selenium and blocks an ordinary request to the same URL" do
+        WebMock.disable_net_connect!(allow: :selenium)
+        expect(http_request(:get, webmock_server_url, headers: selenium_headers).status).to eq("200")
+        expect { http_request(:get, webmock_server_url, headers: {"User-Agent" => "Ruby"}) }.
+          to raise_error(WebMock::NetConnectNotAllowedError)
+      end
+
+      it "serves a matching stub even when a real Selenium request is allowed" do
+        WebMock.disable_net_connect!(allow: :selenium)
+        stub_request(:get, webmock_server_url).to_return(body: "stubbed")
+        expect(http_request(:get, webmock_server_url, headers: selenium_headers).body).to eq("stubbed")
+      end
+    end
+
     describe "is allowed with disallow" do
       it "blocks an unstubbed request to a listed host and still serves a matching stub" do
         WebMock.allow_net_connect!(disallow: WebMockServer.instance.host_with_port)

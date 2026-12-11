@@ -85,7 +85,7 @@ module HTTP
     end
 
     def perform
-      return unless ::WebMock.net_connect_allowed?(request_signature.uri)
+      return unless ::WebMock.net_connect_allowed?(request_signature.uri, request_signature)
       response = @perform.call
       invoke_callbacks(webmock_response_for(response), real_request: true)
       response

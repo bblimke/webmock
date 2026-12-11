@@ -83,24 +83,24 @@ module WebMock
     alias :disallow_net_connect! :disable_net_connect!
   end
 
-  def self.net_connect_allowed?(uri = nil)
-    net_connect_allowed_by_settings?(uri)
+  def self.net_connect_allowed?(uri = nil, request = nil)
+    net_connect_allowed_by_settings?(uri, request)
   end
 
   # Whether WebMock's own settings allow a real connection. VCR, for one,
   # redefines net_connect_allowed? to allow every request and decides each
   # one in a global stub, so a connection that no stub sees, such as one
   # taken from an async-http connection pool, is checked with this.
-  def self.net_connect_allowed_by_settings?(uri = nil)
+  def self.net_connect_allowed_by_settings?(uri = nil, request = nil)
     return !!Config.instance.allow_net_connect if uri.nil?
 
     if Config.instance.allow_net_connect
       disallow = Config.instance.disallow
-      !disallow || !net_connect_explicit_allowed?(disallow, WebMock::Util::URI.normalize_uri(uri))
+      !disallow || !net_connect_explicit_allowed?(disallow, WebMock::Util::URI.normalize_uri(uri), request)
     else
       uri = WebMock::Util::URI.normalize_uri(uri) if uri.is_a?(String)
       Config.instance.allow_localhost && WebMock::Util::URI.is_uri_localhost?(uri) ||
-        Config.instance.allow && net_connect_explicit_allowed?(Config.instance.allow, uri)
+        Config.instance.allow && net_connect_explicit_allowed?(Config.instance.allow, uri, request)
     end
   end
 
@@ -111,10 +111,12 @@ module WebMock
     allowed.equal?(true) || net_connect_explicit_allowed?(allowed, uri)
   end
 
-  def self.net_connect_explicit_allowed?(allowed, uri=nil)
+  def self.net_connect_explicit_allowed?(allowed, uri = nil, request = nil)
     case allowed
+    when :selenium
+      !request.nil? && request.selenium_user_agent?
     when Array
-      allowed.any? { |allowed_item| net_connect_explicit_allowed?(allowed_item, uri) }
+      allowed.any? { |allowed_item| net_connect_explicit_allowed?(allowed_item, uri, request) }
     when Regexp
       allowed.match?(uri.to_s) ||
       (uri.port == uri.default_port && allowed.match?(uri.omit(:port).to_s))

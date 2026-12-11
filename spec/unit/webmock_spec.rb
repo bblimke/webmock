@@ -21,6 +21,36 @@ describe "WebMock" do
   end
 
   describe ".net_connect_allowed?" do
+    context 'with the Selenium exception' do
+      let(:url) { "https://grid.example/session" }
+      let(:signature) { WebMock::RequestSignature.new(:post, url, headers: {"user-agent" => "selenium/4.55.0"}) }
+
+      it 'works with remote drivers and composes with existing URI rules' do
+        WebMock.disable_net_connect!(allow: [:selenium, ->(uri) { uri.host == "api.example" }]) do
+          expect(WebMock.net_connect_allowed?(signature.uri, signature)).to be(true)
+          expect(WebMock.net_connect_allowed?(signature.uri)).to be(false)
+          expect(WebMock.net_connect_allowed?("https://api.example/")).to be(true)
+          [nil, "Ruby selenium/4.55", "selenium-client", "selenium/4.55".encode("UTF-16LE"), ["Ruby", "selenium/4.55"]].each do |agent|
+            request = WebMock::RequestSignature.new(:post, url, headers: {"User-Agent" => agent})
+            expect(WebMock.net_connect_allowed?(request.uri, request)).to be(false)
+          end
+        end
+      end
+
+      it 'applies the same rule to disallow when headers are available' do
+        WebMock.allow_net_connect!(disallow: :selenium) do
+          expect(WebMock.net_connect_allowed?(signature.uri, signature)).to be(false)
+          expect(WebMock.net_connect_allowed?(signature.uri)).to be(true)
+        end
+      end
+
+      it 'suggests the exception for a blocked Selenium request' do
+        WebMock.disable_net_connect! do
+          expect(WebMock::NetConnectNotAllowedError.new(signature).message).to include("add :selenium to the allow:")
+        end
+      end
+    end
+
     context 'enabled globally' do
       before do
         WebMock.enable_net_connect!
