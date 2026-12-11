@@ -66,6 +66,33 @@ describe "errors" do
         expect(WebMock::NetConnectNotAllowedError.new(request_signature).message).to eq(expected)
       end
 
+      it "suggests allowing Selenium for a blocked Selenium driver request" do
+        signature = WebMock::RequestSignature.new(:post, "https://grid.example/session", headers: {"User-Agent" => "selenium/4.55.0"})
+        WebMock.disable_net_connect! do
+          message = WebMock::NetConnectNotAllowedError.new(signature).message
+          expect(message).to include("WebMock.disable_net_connect!(allow: :selenium)")
+          expect(message.index("Hint:")).to be < message.index("You can stub this request")
+        end
+      end
+
+      it "omits the Selenium hint when the exception is already configured" do
+        signature = WebMock::RequestSignature.new(:get, "https://grid.example", headers: {"User-Agent" => "selenium/4.55"})
+        WebMock.disable_net_connect!(allow: ["api.example", [:selenium]]) do
+          expect(WebMock::NetConnectNotAllowedError.new(signature).message).not_to include("Hint:")
+        end
+      end
+
+      it "omits the Selenium allowance hint when blocking Selenium is intentional or instructions are hidden" do
+        signature = WebMock::RequestSignature.new(:get, "https://grid.example", headers: {"User-Agent" => "selenium/4.55"})
+        WebMock.allow_net_connect!(disallow: :selenium) do
+          expect(WebMock::NetConnectNotAllowedError.new(signature).message).not_to include("Hint:")
+        end
+        WebMock.disable_net_connect! do
+          allow(WebMock).to receive(:show_stubbing_instructions?).and_return(false)
+          expect(WebMock::NetConnectNotAllowedError.new(signature).message).not_to include("Hint:")
+        end
+      end
+
       it "should not be caught by a rescue block without arguments" do
         allow(WebMock::RequestStub).to receive(:from_request_signature).and_return(request_stub)
         allow(WebMock::StubRequestSnippet).to receive(:new).
@@ -161,7 +188,7 @@ describe "errors" do
       end
     end
 
-    let(:request_signature) { WebMock::RequestSignature.new(:get, "https://example.test/") }
+    let(:request_signature) { double(:request_signature, to_s: "GET https://example.test/", headers: nil) }
     let(:stub_result)       { double(:stub_result, to_s: rand(10**20).to_s) }
     let(:request_stub)      { double(:request_stub, request_pattern: nil) }
     let(:body_pattern)      { double(:body_pattern, body_pattern: nil)}

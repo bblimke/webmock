@@ -32,7 +32,7 @@ shared_context "allowing and disabling net connect" do |*adapter_info|
     end
 
     describe "with the Selenium exception" do
-      let(:selenium_headers) { {"User-Agent" => "selenium/4.55.0 (ruby linux)"} }
+      let(:selenium_headers) { {"User-Agent" => "selenium/4.55.0 (macOS, arm64)"} }
 
       it "allows Selenium and blocks an ordinary request to the same URL" do
         WebMock.disable_net_connect!(allow: :selenium)

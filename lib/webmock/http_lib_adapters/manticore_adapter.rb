@@ -63,7 +63,7 @@ if defined?(Manticore)
                 WebMock::CallbackRegistry.invoke_callbacks({lib: :manticore, real_request: false}, request_signature, webmock_response)
               end
 
-            elsif WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+            elsif WebMock.net_connect_allowed_for_request?(request_signature)
               manticore_response = Manticore::Response.new(self, request, context, &block)
               manticore_response.on_complete do |completed_response|
                 webmock_response = generate_webmock_response(completed_response)
@@ -102,10 +102,13 @@ if defined?(Manticore)
 
           def split_array_values(headers = [])
             headers.each_with_object({}) do |(k, v), h|
-              h[k] = case v
-                     when /,/ then v.split(',').map(&:strip)
-                     else v
-                     end
+              if k.to_s.casecmp?('User-Agent')
+                h['User-Agent'] = h.key?('User-Agent') ? Array(h['User-Agent']) + [v] : v
+              elsif /,/ === v
+                h[k] = v.split(',').map(&:strip)
+              else
+                h[k] = v
+              end
             end
           end
 

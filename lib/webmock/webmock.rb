@@ -83,7 +83,19 @@ module WebMock
     alias :disallow_net_connect! :disable_net_connect!
   end
 
-  def self.net_connect_allowed?(uri = nil, request = nil)
+  # Adapters have the headers, but integrations such as VCR wrap the
+  # URI-only predicate and may forward neither a second argument nor a block.
+  def self.net_connect_allowed_for_request?(request)
+    previous = Thread.current[:webmock_net_connect_request]
+    Thread.current[:webmock_net_connect_request] = request
+    net_connect_allowed?(request.uri)
+  ensure
+    Thread.current[:webmock_net_connect_request] = previous
+  end
+
+  def self.net_connect_allowed?(uri = nil)
+    request = Thread.current[:webmock_net_connect_request]
+    request = nil unless request && request.uri.equal?(uri)
     net_connect_allowed_by_settings?(uri, request)
   end
 

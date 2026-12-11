@@ -169,7 +169,7 @@ if defined?(Curl)
 
         webmock_response = WebMock::StubRegistry.instance.response_for_request(
           request_signature, record: recorded)
-        unless webmock_response || WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+        unless webmock_response || WebMock.net_connect_allowed_for_request?(request_signature)
           raise WebMock::NetConnectNotAllowedError.new(request_signature)
         end
         [request_signature, webmock_response]
@@ -309,7 +309,7 @@ if defined?(Curl)
         uri = WebMock::Util::URI.heuristic_parse(self.url)
         uri.path = uri.normalized_path.gsub("[^:]//","/")
 
-        headers = headers_as_hash(self.headers).transform_keys(&:to_s).merge(basic_auth_headers)
+        headers = request_headers.merge(basic_auth_headers)
 
         request_body = case method
         when :post, :patch
@@ -354,16 +354,28 @@ if defined?(Curl)
         request_signature
       end
 
-      def headers_as_hash(headers)
-        if headers.is_a?(Array)
-          headers.inject({}) {|hash, header|
-            name, value = header.split(":", 2).map(&:strip)
-            hash[name] = value
-            hash
-          }
-        else
-          headers
+      def request_headers
+        fields = self.headers
+        if fields.is_a?(Array)
+          fields = fields.filter_map do |line|
+            if line.include?(':')
+              line.split(':', 2).map(&:strip)
+            elsif line.end_with?(';')
+              [line.chop, ''] # libcurl uses a semicolon to send an empty header.
+            end
+          end
         end
+        headers = {}
+        fields.each do |name, value|
+          name = name.to_s
+          if name.casecmp?('User-Agent')
+            name = 'User-Agent'
+            value = [headers[name], value].flatten(1) if headers.key?(name)
+          end
+          headers[name] = value
+        end
+        headers['User-Agent'] = useragent if useragent && !headers.key?('User-Agent')
+        headers
       end
 
       def basic_auth_headers

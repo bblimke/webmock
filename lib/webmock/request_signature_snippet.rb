@@ -38,6 +38,14 @@ module WebMock
       text
     end
 
+    def selenium_hint
+      return unless WebMock.show_stubbing_instructions? && !Config.instance.allow_net_connect
+      return unless request_signature.respond_to?(:selenium_user_agent?) && request_signature.selenium_user_agent?
+      return if Array(Config.instance.allow).flatten.include?(:selenium)
+
+      "Hint: to allow real Selenium driver requests, include :selenium in your allow list, e.g. WebMock.disable_net_connect!(allow: :selenium)"
+    end
+
     private
 
     def signature_for_snippet(request_signature)

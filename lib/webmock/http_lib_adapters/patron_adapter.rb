@@ -263,7 +263,7 @@ if defined?(::Patron::Session)
 
           webmock_response = WebMock::StubRegistry.instance.response_for_request(
             request_signature, record: recorded)
-          if webmock_response.nil? && !WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+          if webmock_response.nil? && !WebMock.net_connect_allowed_for_request?(request_signature)
             raise WebMock::NetConnectNotAllowedError.new(request_signature)
           end
 

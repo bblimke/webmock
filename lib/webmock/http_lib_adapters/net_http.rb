@@ -111,7 +111,7 @@ module WebMock
             WebMock::CallbackRegistry.invoke_callbacks(
               {lib: :net_http}, request_signature, webmock_response)
             build_net_http_response(webmock_response, request, &block)
-          elsif WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+          elsif WebMock.net_connect_allowed_for_request?(request_signature)
             check_right_http_connection
             callback_options = {lib: :net_http, real_request: true}
             # Without callbacks for this request, nothing needs the body

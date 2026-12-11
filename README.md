@@ -697,7 +697,19 @@ WebMock.disable_net_connect!(allow: :selenium)
 
 This allows requests with a `User-Agent` starting with `selenium/` on any host or port. It works with a local driver on a dynamic port or a remote Selenium Grid. Other requests still need a stub or their own entry in `allow:`. You can combine rules, for example `allow: [:selenium, "api.example.test"]`.
 
-Use `selenium-webdriver` 4.55.0 or newer for driver startup and shutdown to carry the Selenium user agent too. If you replace that user agent, keep the prefix or allow your driver's address. Capybara's own `GET /__identify__` check needs a separate allowance for the application server.
+For a **local driver**, use `selenium-webdriver` 4.55.0 or newer. Older versions can send a plain Ruby user agent during startup or shutdown, so starting the driver or calling `quit` can fail. If you cannot upgrade, allow the driver's host and port. Remote Grid commands already use the Selenium user agent in earlier 4.x releases. If you set a custom user agent, keep the `selenium/` prefix or allow the Grid address.
+
+**Capybara** sends its own `GET /__identify__` to the application server. If that request is blocked, add the app server's URL to the list, for example `allow: [:selenium, "http://127.0.0.1:9887/__identify__"]` for an app on port 9887.
+
+**VCR** decides which requests to record or replay while it is active. To let driver commands through without recording them, add this to your VCR configuration:
+
+```ruby
+VCR.configure do |c|
+  c.ignore_request { |r| Array(r.headers["User-Agent"]).first.to_s.start_with?("selenium/") }
+end
+```
+
+Third-party adapters must pass request headers to WebMock for the Selenium rule to work. HTTPX 1.8.4 checks only the URI. With that adapter, use a host or URL in `allow:` or `disallow:`.
 
 ### External requests can be disabled while allowing specific requests
 
@@ -822,7 +834,7 @@ With this setting, Net::HTTP opens a connection on `start`, even if a stub later
 WebMock.allow_net_connect!(net_http_connect_on_start: "www.example.com")
 ```
 
-A host listed in `disallow:` prevents the connection on start. The request path is unknown at that point, so a URL with a path in `net_http_connect_on_start:` never matches. WebMock applies path-specific `disallow:` rules when the request is made.
+A host listed in `disallow:` prevents the connection on start. The request path is unknown at that point, so a URL with a path in `net_http_connect_on_start:` never matches. WebMock applies path-specific `disallow:` rules when the request is made. The `:selenium` rule also applies at request time, when the user agent is available.
 
 ## Setting Expectations
 

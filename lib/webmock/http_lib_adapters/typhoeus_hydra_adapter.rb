@@ -290,7 +290,7 @@ if defined?(Typhoeus)
             if webmock_response = ::WebMock::StubRegistry.instance.response_for_request(request_signature, record: recorded)
               ::WebMock::HttpLibAdapters::TyphoeusAdapter.finish_stubbed_request(request, webmock_response, url)
               res = false
-            elsif !WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+            elsif !WebMock.net_connect_allowed_for_request?(request_signature)
               # The request doesn't complete, so the callback that takes the
               # signature off it doesn't run.
               request.remove_instance_variable(:@__webmock_request_signature)

@@ -75,7 +75,7 @@ if defined?(Async::HTTP)
             raise Async::TimeoutError, 'WebMock timeout error' if webmock_response.should_timeout
             WebMockApplication.add_webmock_response(request, webmock_response)
             response = @webmock_client.call(request)
-          elsif WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+          elsif WebMock.net_connect_allowed_for_request?(request_signature)
             response = @network_client.call(request)
             real_request = true
           else

@@ -26,6 +26,23 @@ unless RUBY_PLATFORM =~ /java/
       WebMock.reset!
     end
 
+    it "uses Curb's useragent option unless an explicit User-Agent header overrides it" do
+      WebMock.disable_net_connect!(allow: :selenium)
+      curl = Curl::Easy.new("http://#{WebMockServer.instance.host_with_port}/")
+      curl.useragent = "selenium/4.55"
+      curl.perform
+      expect(curl.response_code).to eq(200)
+      curl.headers = {"user-agent" => "Ruby"}
+      expect { curl.perform }.to raise_error(WebMock::NetConnectNotAllowedError)
+      curl.headers = ["User-Agent: Ruby", "user-agent: selenium/4.55"]
+      expect { curl.perform }.to raise_error(WebMock::NetConnectNotAllowedError)
+      curl.headers = ["User-Agent;"]
+      expect { curl.perform }.to raise_error(WebMock::NetConnectNotAllowedError)
+      curl.headers = ["User-Agent"]
+      curl.perform
+      expect(curl.response_code).to eq(200)
+    end
+
     it "gives each Set-Cookie value a header line of its own, as servers send them" do
       stub_request(:get, "www.example.com").
         to_return(headers: {"Set-Cookie" => ["z=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT", "a=2"], "X-Multi" => ["b", "a"]})

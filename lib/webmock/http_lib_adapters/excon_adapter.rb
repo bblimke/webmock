@@ -58,7 +58,7 @@ if defined?(Excon)
           if mock_response = WebMock::StubRegistry.instance.response_for_request(mock_request)
             self.perform_callbacks(mock_request, mock_response, real_request: false)
             self.real_response(mock_response, params)
-          elsif WebMock.net_connect_allowed?(mock_request.uri, mock_request)
+          elsif WebMock.net_connect_allowed_for_request?(mock_request)
             conn = new_excon_connection(params)
             real_response = conn.request(request_params_from(params.merge(mock: false)))
 

@@ -70,7 +70,7 @@ if defined?(EventMachine::HttpClient)
 
           finalize_request(client)
           @conn.set_deferred_status :succeeded
-        elsif WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+        elsif WebMock.net_connect_allowed_for_request?(request_signature)
           super
         else
           raise WebMock::NetConnectNotAllowedError.new(request_signature)
@@ -127,7 +127,7 @@ if defined?(EventMachine::HttpClient)
                   stubbed_webmock_response.should_timeout ? Errno::ETIMEDOUT : nil)
           }
           self
-        elsif WebMock.net_connect_allowed?(request_signature.uri, request_signature)
+        elsif WebMock.net_connect_allowed_for_request?(request_signature)
           super
         else
           raise WebMock::NetConnectNotAllowedError.new(request_signature)
