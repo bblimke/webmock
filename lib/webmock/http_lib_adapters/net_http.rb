@@ -211,6 +211,7 @@ module WebMock
           response.instance_variable_set(:@read, true)
 
           response.uri = request.uri
+          response.decode_content = request.decode_content if request.response_body_permitted? && response.class.body_permitted?
           response.body_encoding = response_body_encoding if respond_to?(:response_body_encoding)
 
           response.extend Net::WebMockHTTPResponse

@@ -667,6 +667,33 @@ describe "Net:HTTP" do
     }.to raise_error("both of body argument and HTTPRequest#body set")
   end
 
+  describe "stubbed content encoding" do
+    let(:url) { URI("http://example.com/") }
+
+    it "decodes gzip only when Net::HTTP negotiated the encoding" do
+      compressed = Zlib.gzip("hello")
+      stub_request(:get, url).to_return(body: compressed, headers: {"Content-Encoding" => "gzip"})
+
+      response = Net::HTTP.get_response(url)
+      expect(response.body).to eq("hello")
+      expect(response["Content-Encoding"]).to be_nil
+
+      raw = Net::HTTP.get_response(url, "Accept-Encoding" => "gzip")
+      expect(raw.body).to eq(compressed)
+      expect(raw["Content-Encoding"]).to eq("gzip")
+    end
+
+    it "inflates deflate chunks when the request block reads the body" do
+      compressed = Zlib::Deflate.deflate("hello")
+      stub_request(:get, url).to_return(body_chunks: [compressed[0, 3], compressed[3..]],
+        headers: {"Content-Encoding" => "deflate"})
+
+      body = +""
+      Net::HTTP.get_response(url) { |response| response.read_body { |chunk| body << chunk } }
+      expect(body).to eq("hello")
+    end
+  end
+
   describe "a stubbed response with body_chunks" do
     let(:url) { URI("http://example.com/") }
 

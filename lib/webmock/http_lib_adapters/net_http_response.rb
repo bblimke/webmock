@@ -32,6 +32,7 @@ module Net
       raise ArgumentError.new("both arg and block given for HTTP method") if dest && block
       return nil if @body.nil? && !@webmock_body_chunks
 
+      webmock_decode_content
       dest ||= ::Net::ReadAdapter.new(block)
       if @webmock_body_chunks
         @webmock_body_chunks.each { |chunk| dest << chunk.dup }
@@ -49,12 +50,29 @@ module Net
 
     private
 
+    # Let Net::HTTP decide whether to decode and update the headers. A stub
+    # has no socket, so feed its bytes directly to the inflater's adapter.
+    def webmock_decode_content
+      return if defined?(@__body_encoding_applied) && @__body_encoding_applied
+      return unless decode_content && self['content-encoding']
+
+      inflater do |io|
+        next unless io
+        decoded = +''.b
+        adapter = io.inflate_adapter(decoded)
+        (@webmock_body_chunks || [@body]).each { |chunk| adapter << chunk.dup }
+        @webmock_body_chunks = nil
+        @body = decoded
+      end
+    end
+
     # Net::HTTPResponse#read_body applies the encoding set with #body_encoding=
     # (or Net::HTTP#response_body_encoding=) once, to the body it reads, which
     # happens in the request block or right after it. A stubbed body is set
     # without reading, so apply the encoding the first time the body is read
     # or when the request block returns, and ignore later changes to it.
     def webmock_apply_body_encoding
+      webmock_decode_content
       @body = @webmock_body_chunks.join('').force_encoding(Encoding::BINARY) if @webmock_body_chunks && @body.nil?
       return if defined?(@__body_encoding_applied) && @__body_encoding_applied
       @__body_encoding_applied = true
