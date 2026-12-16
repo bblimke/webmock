@@ -96,8 +96,6 @@ module WebMock
     # Hashdiff's array edits use positions in a partially edited array.
     # A single replacement has an unambiguous index. For a sequence of
     # edits, use the two original arrays to decide what to show.
-    # Hashdiff 2 reports a replaced item as "~" rather than "-" and "+",
-    # and lists several of them last index first.
     def array_changes_for_display(changes, actual, expected)
       groups = changes.group_by do |_op, path, *|
         index = path.index { |part| Integer === part }
