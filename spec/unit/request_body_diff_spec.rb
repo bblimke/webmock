@@ -158,6 +158,12 @@ RSpec.describe WebMock::RequestBodyDiff do
       expect(subject.formatted_for_expectation).to eq("Body diff:\n  items: expected [1,2], got [3,4]\n")
     end
 
+    it "shows both arrays when empty containers of another type replace its items" do
+      request_stub.with(body: {"a" => [{}, {}, 1]})
+      request_signature.body = '{"a":[[],[],1]}'
+      expect(subject.formatted_for_expectation).to eq("Body diff:\n  a: expected [{},{},1], got [[],[],1]\n")
+    end
+
     it "shows both arrays when that is shorter than listing the swapped positions" do
       request_stub.with(body: {items: [1, 2]})
       request_signature.body = '{"items":[2,1]}'
