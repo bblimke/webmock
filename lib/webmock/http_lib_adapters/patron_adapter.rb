@@ -84,7 +84,6 @@ if defined?(::Patron::Session)
         class StubbedResponseStream
           CHUNK_SIZE = 64 * 1024
 
-          # Patron 1.2 added #sized?
           HEAD_READERS = ([:url, :status, :status_line, :redirect_count, :headers,
                            :charset, :ok?, :error?, :content_length, :content_type] +
                           [:sized?].select { |name| ::Patron::Response.method_defined?(name) }).freeze
