@@ -255,6 +255,61 @@ describe WebMock::Response do
       expect(response.headers["Set-Cookie"]).to eq("a=1")
     end
 
+    it "reads an HTTP/2 status line, as curl writes it" do
+      response = WebMock::Response.new("HTTP/2 201 \r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\nhello")
+      expect(response.status).to eq([201, ""])
+      expect(response.headers).to eq("Content-Type" => "text/plain", "Content-Length" => "5")
+      expect(response.body).to eq("hello")
+    end
+
+    it "reads an HTTP/3 status line, as curl writes it" do
+      response = WebMock::Response.new("HTTP/3 404 \r\ncontent-length: 0\r\n\r\n")
+      expect(response.status).to eq([404, ""])
+      expect(response.headers).to eq("Content-Length" => "0")
+      expect(response.body).to eq("")
+    end
+
+    it "reads a binary body from a file with an HTTP/2 status line" do
+      body = "\x89PNG\r\n\x1A\n\x00\xFF\r\n\r\n".b
+      Tempfile.create("response") do |file|
+        file.binmode
+        file.write("HTTP/2 200 \r\ncontent-type: image/png\r\ncontent-length: #{body.bytesize}\r\n\r\n" + body)
+        file.rewind
+        response = WebMock::Response.new(file)
+        expect(response.status).to eq([200, ""])
+        expect(response.body).to eq(body)
+        expect(file).to be_closed
+      end
+    end
+
+    it "leaves it to Net::HTTP to find where the headers end" do
+      raw = "HTTP/1.1 200 OK\r\n" \
+            "X-First: yes\r\n" \
+            " \t\r\n" \
+            "X-Last: yes\r\n" \
+            "Content-Length: 5\r\n" \
+            "\r\n" \
+            "hello"
+      response = WebMock::Response.new(raw)
+
+      if Gem::Version.new(Net::HTTP::VERSION) >= Gem::Version.new("0.10.0")
+        expect(response.headers["X-Last"]).to eq("yes")
+        expect(response.body).to eq("hello")
+      else
+        expect(response.headers["X-Last"]).to be_nil
+        expect(response.body).to eq("X-Last: yes\r\nContent-Length: 5\r\n\r\nhello")
+      end
+    end
+
+    it "returns once the body is read while the IO is still open" do
+      IO.pipe do |reader, writer|
+        writer.write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
+        response = WebMock::Response.new(reader)
+        expect(response.body).to eq("hello")
+        expect(reader).to be_closed
+      end
+    end
+
     describe "when input is a StringIO" do
       before(:each) do
         @io = StringIO.new(File.read(CURL_EXAMPLE_OUTPUT_PATH))
