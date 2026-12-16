@@ -137,6 +137,27 @@ RSpec.describe WebMock::RequestBodyDiff do
       expect(subject.formatted).to eq(message)
     end
 
+    it "lists adjacent replaced items of a long array in index order" do
+      items = (1..20).map { |i| "SKU-#{i}" }
+      sent = items.dup
+      sent[3] = "SKU-40"
+      sent[4] = "SKU-50"
+      request_stub.with(body: {items: items})
+      request_signature.body = {items: sent}.to_json
+
+      expect(subject.formatted_for_expectation).to eq(<<~DIFF)
+        Body diff:
+          items[3]: expected "SKU-4", got "SKU-40"
+          items[4]: expected "SKU-5", got "SKU-50"
+      DIFF
+    end
+
+    it "shows both arrays when that is shorter than listing their replaced items" do
+      request_stub.with(body: {items: [1, 2]})
+      request_signature.body = '{"items":[3,4]}'
+      expect(subject.formatted_for_expectation).to eq("Body diff:\n  items: expected [1,2], got [3,4]\n")
+    end
+
     it "shows both arrays when that is shorter than listing the swapped positions" do
       request_stub.with(body: {items: [1, 2]})
       request_signature.body = '{"items":[2,1]}'
