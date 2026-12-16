@@ -231,6 +231,15 @@ unless RUBY_PLATFORM =~ /java/
             expect(stream_methods).to match_array(Patron::ResponseStream.public_instance_methods - Object.public_instance_methods)
           end
 
+          it "should tell whether the stream has a Content-Length", if: Patron::ResponseStream.method_defined?(:sized?) do
+            stub_request(:get, "www.example.com/sized").to_return(body: "abc", headers: {"Content-Length" => "3"})
+            stub_request(:get, "www.example.com/unsized").to_return(body: "abc")
+            sized = {}
+            @sess.get_stream("/sized") { |stream| sized[:with] = stream.sized? }
+            @sess.get_stream("/unsized") { |stream| sized[:without] = stream.sized? }
+            expect(sized).to eq(with: true, without: false)
+          end
+
           it "should close the stream when the block ends" do
             stub_request(:get, "www.example.com").to_return(body: "abc")
             stream = nil
