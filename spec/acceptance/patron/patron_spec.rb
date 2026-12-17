@@ -231,6 +231,17 @@ unless RUBY_PLATFORM =~ /java/
             expect(stream_methods).to match_array(Patron::ResponseStream.public_instance_methods - Object.public_instance_methods)
           end
 
+          if Patron::ResponseStream.public_method_defined?(:sized?)
+            it "should tell whether the stubbed head announced the body length" do
+              stub_request(:get, "www.example.com/sized").to_return(headers: {"Content-Length" => "3"}, body: "abc")
+              stub_request(:get, "www.example.com/unsized").to_return(body: "abc")
+              sized = []
+              @sess.get_stream("/sized") { |stream| sized << stream.sized? }
+              @sess.get_stream("/unsized") { |stream| sized << stream.sized? }
+              expect(sized).to eq([true, false])
+            end
+          end
+
           it "should close the stream when the block ends" do
             stub_request(:get, "www.example.com").to_return(body: "abc")
             stream = nil

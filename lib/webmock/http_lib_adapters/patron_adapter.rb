@@ -85,10 +85,10 @@ if defined?(::Patron::Session)
           CHUNK_SIZE = 64 * 1024
 
           HEAD_READERS = [:url, :status, :status_line, :redirect_count, :headers,
-                          :charset, :ok?, :error?, :content_length, :content_type].freeze
+                          :charset, :ok?, :error?, :content_length, :content_type, :sized?].freeze
 
           HEAD_READERS.each do |name|
-            define_method(name) { @head.public_send(name) }
+            define_method(name) { @head.public_send(name) } if ::Patron::Response.method_defined?(name)
           end
 
           def initialize(head, body)
