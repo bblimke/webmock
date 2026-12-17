@@ -1,5 +1,25 @@
 # Changelog
 
+# 5.1.1
+
+* Replay HTTP/2 and HTTP/3 responses saved with `curl -is` (#1158)
+
+    You can pass the saved file directly to `to_return(File.open("response.txt", "rb"))`. Previously, a status line such as `HTTP/2 200` raised `Net::HTTPBadResponse`.
+
+    Thanks to [AnshulDesai](https://github.com/AnshulDesai) for the patch.
+
+* Support `stream.sized?` on stubbed Patron 1.2 responses (#1159)
+
+    If your code calls `stream.sized?` to check whether the response length is known, it now gets the same result from a stub as from a real response. Previously, the stub raised `NoMethodError`.
+
+    Thanks to [AnshulDesai](https://github.com/AnshulDesai) for the patch.
+
+* Allow projects using `hashdiff` 2.x to install WebMock (#1160)
+
+    Previously, WebMock required a version below 2. Projects using `hashdiff` 1.x can keep their current version.
+
+    Thanks to [randikabanura](https://github.com/randikabanura) for the patch.
+
 # 5.1.0
 
 * Allow Selenium driver requests while keeping other real requests blocked (#783)
