@@ -202,7 +202,9 @@ module WebMock
 
     def read_raw_response(io)
       socket = ::Net::BufferedIO.new(io)
-      response = ::Net::HTTPResponse.read_new(socket)
+      status_line = socket.readuntil("\n").sub(%r{\AHTTP/([23]) }, 'HTTP/\1.0 ')
+      response = ::Net::HTTPResponse.read_new(::Net::BufferedIO.new(StringIO.new(status_line + "\r\n")))
+      ::Net::HTTPResponse.send(:each_response_header, socket) { |key, value| response.add_field(key, value) }
       transfer_encoding = response.delete('transfer-encoding') #chunks were already read by curl
       response.reading_body(socket, true) {}
 
