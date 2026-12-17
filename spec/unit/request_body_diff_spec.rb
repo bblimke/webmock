@@ -162,6 +162,17 @@ RSpec.describe WebMock::RequestBodyDiff do
       DIFF
     end
 
+    it "shows swapped null and false items without repeating the unchanged fields around them" do
+      note = "x" * 1200
+      request_stub.with(body: {orders: [{note: note, flags: [false, nil]}]})
+      request_signature.body = {orders: [{note: note, flags: [nil, false]}]}.to_json
+      expect(subject.formatted_for_expectation).to eq(<<~DIFF)
+        Body diff:
+          orders[0].flags[0]: expected false, got null
+          orders[0].flags[1]: expected null, got false
+      DIFF
+    end
+
     it "shows literal values as JSON and preserves the spelling of a root value" do
       request_stub.with(body: 'null')
       request_signature.body = '{"note":"żółć","extra":null}'

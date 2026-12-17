@@ -97,7 +97,8 @@ module WebMock
     # A single replacement has an unambiguous index. For a sequence of
     # edits, use the two original arrays to decide what to show.
     # Hashdiff 2 reports a replaced item as one "~" edit. Earlier versions
-    # report a "-" and a "+" at the same index.
+    # report a "-" and a "+" at the same index. All versions use "~" for
+    # two blank items compared in place, so those edits are shown as they are.
     def array_changes_for_display(changes, actual, expected)
       groups = changes.group_by do |_op, path, *|
         index = path.index { |part| Integer === part }
@@ -105,7 +106,9 @@ module WebMock
       end
       groups.flat_map do |path, edits|
         next edits if edits.size == 1
-        next edits unless edits.any? { |_op, parts, *| Integer === parts.last }
+        next edits unless edits.any? do |op, parts, got, wanted|
+          Integer === parts.last && !(op == "~" && blank_item?(got) && blank_item?(wanted))
+        end
         removed, added = edits
         if edits.size == 2 && removed[0] == "-" && added[0] == "+" && removed[1] == added[1]
           [["~", removed[1], removed[2], added[2]]]
@@ -114,6 +117,16 @@ module WebMock
           wanted = path.empty? ? expected : expected.dig(*path)
           array_replacement_changes(path, got, wanted)
         end
+      end
+    end
+
+    # Hashdiff ignores nil, false and empty containers when it measures how
+    # similar two items are, so it pairs any two of them.
+    def blank_item?(value)
+      case value
+      when Hash then value.each_value.all? { |item| blank_item?(item) }
+      when Array then value.all? { |item| blank_item?(item) }
+      else !value
       end
     end
 
