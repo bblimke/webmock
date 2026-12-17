@@ -143,6 +143,36 @@ RSpec.describe WebMock::RequestBodyDiff do
       expect(subject.formatted_for_expectation).to eq("Body diff:\n  items: expected [1,2], got [2,1]\n")
     end
 
+    it "shows both arrays when that is shorter than listing the replaced items" do
+      request_stub.with(body: {items: [1, 2, 3]})
+      request_signature.body = '{"items":[7,8,9]}'
+      expect(subject.formatted_for_expectation).to eq("Body diff:\n  items: expected [1,2,3], got [7,8,9]\n")
+    end
+
+    it "lists replaced items in a long array in order" do
+      items = (1..20).map { |i| "SKU-#{i}" }
+      sent = items.dup
+      sent[3], sent[4] = "other", "another"
+      request_stub.with(body: {items: items})
+      request_signature.body = {items: sent}.to_json
+      expect(subject.formatted_for_expectation).to eq(<<~DIFF)
+        Body diff:
+          items[3]: expected "SKU-4", got "other"
+          items[4]: expected "SKU-5", got "another"
+      DIFF
+    end
+
+    it "shows swapped null and false items without repeating the unchanged fields around them" do
+      note = "x" * 1200
+      request_stub.with(body: {orders: [{note: note, flags: [false, nil]}]})
+      request_signature.body = {orders: [{note: note, flags: [nil, false]}]}.to_json
+      expect(subject.formatted_for_expectation).to eq(<<~DIFF)
+        Body diff:
+          orders[0].flags[0]: expected false, got null
+          orders[0].flags[1]: expected null, got false
+      DIFF
+    end
+
     it "shows literal values as JSON and preserves the spelling of a root value" do
       request_stub.with(body: 'null')
       request_signature.body = '{"note":"żółć","extra":null}'
