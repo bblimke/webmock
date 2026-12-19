@@ -97,6 +97,10 @@ Add the following code to `spec/spec_helper`:
 require 'webmock/rspec'
 ```
 
+If your app makes HTTP requests while it loads, declare boot stubs with `WebMock.stub_request` before loading it. Those stubs and requests are visible to the first example. To discard both after boot, call `WebMock.reset!`. To keep the stubs and clear only the request history, call `WebMock.reset_executed_requests!`.
+
+If you call `RSpec::Core::Runner.run` from your own process and need real HTTP afterward, call `WebMock.disable!` in an `ensure`. RSpec skips suite hooks on a dry run or when a spec file fails to load. If you reload your application between suites, call `WebMock.enable!` before it defines new `Net::HTTP` subclasses.
+
 ### Test::Unit
 
 Add the following code to `test/test_helper.rb`
@@ -109,7 +113,7 @@ require 'webmock/test_unit'
 
 `webmock/rspec`, `webmock/minitest`, `webmock/test_unit` and `webmock/cucumber` do three things:
 
-* They enable WebMock as soon as they are required. The RSpec integration also enables WebMock before each suite run and disables it in `after(:suite)`.
+* They enable WebMock as soon as they are required, so require them before loading your application. A `Net::HTTP` subclass or client instance created before WebMock is enabled still uses the original class, and its requests reach the network. The RSpec integration also enables WebMock before each suite run and disables it in `after(:suite)`.
 * They call `WebMock.reset!` after every example, test or scenario. This removes the stubs declared with `stub_request` and the history of requests, so a stub declared in RSpec's `before(:all)` or `before(:context)`, or in a minitest-hooks `before_all`, is gone after the first example. Declare such stubs in `before(:each)` or `setup` instead, or use [global stubs](#global-stubs), which `WebMock.reset!` keeps. If you override `teardown` in Minitest, call `super`, or WebMock's reset doesn't run.
 * They leave the net connect settings alone. By default WebMock blocks real requests. `WebMock.allow_net_connect!` allows them all, and `WebMock.disable_net_connect!` blocks them again, except for what its options allow, such as `allow_localhost: true`. Each setting stays in effect for every later example until you change it, and each call to `disable_net_connect!` replaces the `allow`, `allow_localhost` and `net_http_connect_on_start` options given before.
 
@@ -139,8 +143,6 @@ end
 Examples without the tag then make real requests. Create HTTP clients inside each example: a client created while WebMock was disabled isn't intercepted, and a Curb or HTTPClient object created in a tagged example is still intercepted after it.
 
 Enabling WebMock and allowing real requests are separate settings. `WebMock.enable!` and `WebMock.disable!` decide whether WebMock intercepts requests at all. `WebMock.disable_net_connect!` and `WebMock.allow_net_connect!` decide what happens to an intercepted request that no stub matches. While WebMock is disabled, it doesn't intercept requests, so these settings only take effect once it is enabled again.
-
-WebMock replaces client classes such as `Net::HTTP` while it is enabled. If your application defines a subclass of `Net::HTTP` or creates a client instance during boot, require `webmock/rspec` **before loading the application** so WebMock can intercept its requests. A subclass or instance created earlier still uses the original class.
 
 ### Outside a test framework
 
@@ -1098,6 +1100,8 @@ WebMock.enable!
 # Enable WebMock for all libs except Patron
 WebMock.enable!(except: [:patron])
 ```
+
+Create a fresh client after disabling its adapter. An existing Excon, HTTPClient, Curb or Patron client created while WebMock was enabled can keep intercepting requests, including after RSpec finishes.
 
 ## Matching requests
 

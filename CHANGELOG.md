@@ -6,9 +6,17 @@
 
 * RSpec now enables WebMock as soon as you require `webmock/rspec` (#767)
 
-    Previously, RSpec enabled WebMock just before the suite ran. If your app defined a `Net::HTTP` subclass during boot, it could send real requests during a test even when WebMock had a matching stub. Require `webmock/rspec` before loading the app so the subclass inherits from WebMock's version of `Net::HTTP`.
+    Previously, `webmock/rspec` enabled WebMock just before the suite ran, so a `Net::HTTP` subclass your app defined during boot sent real requests even when a stub matched. Require `webmock/rspec` before loading the app so WebMock intercepts them.
 
-    WebMock now intercepts HTTP calls made during boot, too. Declare any boot-time stubs before loading the app. If a call needs to reach a real host, allow it with `WebMock.disable_net_connect!(allow: "config.example.com")`.
+    **If your app makes a request during boot**, an unstubbed request can now stop RSpec from loading. Use `WebMock.stub_request` before loading the app, or allow the host just for boot:
+
+    ```ruby
+    WebMock.disable_net_connect!(allow: "config.example.com") { require_relative "../config/environment" }
+    ```
+
+    Boot requests count toward the first example, and boot stubs are still available to it. Call `WebMock.reset!` after loading the app if you want the examples to start with an empty request history and no ordinary stubs.
+
+    **If you disable an adapter or send requests after RSpec finishes**, create a fresh Excon, HTTPClient, Curb or Patron client. Instances created during boot can keep using WebMock. For embedded RSpec runners, see the [RSpec setup notes](README.md#rspec).
 
     Thanks to [collimarco](https://github.com/collimarco) for the report.
 
