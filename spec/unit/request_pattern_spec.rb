@@ -838,6 +838,22 @@ describe WebMock::RequestPattern do
             to match(WebMock::RequestSignature.new(:get, "www.example.com"))
         end
 
+        it "should match a request without query params when query params are declared as HashExcluding matcher" do
+          signature = WebMock::RequestSignature.new(:get, "www.example.com")
+          ["www.example.com", /example/, Addressable::Template.new("www.example.com")].each do |uri|
+            expect(WebMock::RequestPattern.new(:get, uri,
+              query: WebMock::Matchers::HashExcludingMatcher.new({"a" => "b"}))).to match(signature)
+            expect(WebMock::RequestPattern.new(:get, uri,
+              query: RSpec::Mocks::ArgumentMatchers::HashExcludingMatcher.new({a: "b"}))).to match(signature)
+          end
+        end
+
+        it "should not match a request without query params when query params are declared as HashIncluding matcher" do
+          expect(WebMock::RequestPattern.new(:get, "www.example.com",
+            query: WebMock::Matchers::HashIncludingMatcher.new({"a" => "b"}))).
+            not_to match(WebMock::RequestSignature.new(:get, "www.example.com"))
+        end
+
         it "should not match a request to another path when query params are declared as :any" do
           expect(WebMock::RequestPattern.new(:get, "www.example.com/a", query: :any)).
             not_to match(WebMock::RequestSignature.new(:get, "www.example.com/b?x=1"))
