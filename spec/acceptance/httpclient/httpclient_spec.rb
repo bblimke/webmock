@@ -16,6 +16,15 @@ describe "HTTPClient", if: !(RUBY_PLATFORM =~ /java/) do
 
   include_examples "with WebMock"
 
+  it "explains why a proxy matcher cannot be used with HTTPClient" do
+    url = "http://example.test/"
+    client = HTTPClient.new
+    [nil, "proxy.test:3128"].each do |proxy|
+      stub_request(:get, url).with(proxy: proxy)
+      expect { client.get(url) }.to raise_error(ArgumentError, /cannot match proxy: with HTTPClient/)
+    end
+  end
+
   it "should raise a clearly readable error if request with multipart body is sent" do
     stub_request(:post, 'www.example.com').with(body: {type: 'image'})
 

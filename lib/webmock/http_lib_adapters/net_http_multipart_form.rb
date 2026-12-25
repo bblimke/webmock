@@ -26,12 +26,12 @@ module WebMock
       end
     end
 
-    def self.signature(method, uri, request, form, headers)
+    def self.signature(method, uri, request, form, headers, proxy)
       bytes = body(request, form)
       media_type = request.content_type
       boundary = request.instance_variable_get(:@form_option).fetch(:boundary)
       headers['content-type'] = "#{media_type}; boundary=#{boundary}"
-      RequestSignature.new(method, uri, body: bytes, headers: headers, multipart_form_content_type: media_type)
+      RequestSignature.new(method, uri, body: bytes, headers: headers, multipart_form_content_type: media_type, proxy: proxy)
     end
 
     def self.body(request, form)

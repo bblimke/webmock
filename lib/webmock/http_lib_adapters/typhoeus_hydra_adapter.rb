@@ -80,7 +80,9 @@ if defined?(Typhoeus)
             req.options[:method] || :get,
             uri.to_s,
             body: body,
-            headers: headers
+            headers: headers,
+            proxy: WebMock::Util::Proxy.curl(req.options[:proxy], req.options[:proxyport],
+              req.options[:proxytype], req.options[:proxyuserpwd])
           )
 
           add_form_content_type(request_signature, req) if form

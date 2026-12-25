@@ -28,6 +28,15 @@ describe WebMock::RequestSignature do
       expect(WebMock::RequestSignature.new(:get, "www.example.com", body: "abc").body).to eq("abc")
     end
 
+    it "keeps its own copy of the explicitly configured proxy" do
+      host = +"Proxy.Example"
+      raw = {host: host, port: "3128"}
+      signature = WebMock::RequestSignature.new(:get, "www.example.com", proxy: raw)
+      host.replace("other.example")
+      expect(signature.proxy).to eq({"host" => "proxy.example", "port" => 3128})
+      expect(signature.to_s).to include("with proxy", "proxy.example")
+    end
+
     it "symbolizes and downcases the method" do
       expect(WebMock::RequestSignature.new('GET', "www.example.com", body: "abc").method).to eq(:get)
     end
@@ -114,6 +123,21 @@ describe WebMock::RequestSignature do
       signature2 = WebMock::RequestSignature.new(:get, "www.example.com",
         headers: {'A' => 'A'})
       expect(signature1.hash).not_to eq(signature2.hash)
+    end
+
+    it "reports different hash for two signatures with different proxy" do
+      signature1 = WebMock::RequestSignature.new(:get, "www.example.com",
+        proxy: {"host" => "proxy1.example.com", "port" => 8080})
+      signature2 = WebMock::RequestSignature.new(:get, "www.example.com",
+        proxy: {"host" => "proxy2.example.com", "port" => 8080})
+      expect(signature1.hash).not_to eq(signature2.hash)
+    end
+
+    it "reports same hash for two signatures with same proxy" do
+      proxy = {"host" => "proxy.example.com", "port" => 8080}
+      signature1 = WebMock::RequestSignature.new(:get, "www.example.com", proxy: proxy)
+      signature2 = WebMock::RequestSignature.new(:get, "www.example.com", proxy: proxy)
+      expect(signature1.hash).to eq(signature2.hash)
     end
   end
 

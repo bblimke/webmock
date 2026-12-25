@@ -5,7 +5,7 @@ module WebMock
   class RequestSignature
 
     attr_accessor :uri, :body
-    attr_reader :method, :headers, :serialized_body, :multipart_form_content_type
+    attr_reader :method, :headers, :serialized_body, :multipart_form_content_type, :proxy, :proxy_unsupported_by
 
     def initialize(method, uri, options = {})
       self.method = method
@@ -33,19 +33,22 @@ module WebMock
       if headers && !headers.empty?
         string << " with headers #{WebMock::Util::MessageString.utf8(WebMock::Util::Headers.sorted_headers_string(headers))}"
       end
+      if proxy && !proxy.empty?
+        string << " with proxy #{Util::Proxy.endpoint(proxy).inspect}"
+      end
       string
     end
 
     # Build a signature for history while preserving the original client
     # objects for stub matchers and callbacks. Keep nested form structure.
     def with_body_values(&block)
-      self.class.new(method, uri, body: map_body_values(body, &block), headers: headers)
+      self.class.new(method, uri, body: map_body_values(body, &block), headers: headers, **proxy_options)
     end
 
     # Keep the native upload available to custom matchers and callbacks while
     # allowing string and structured body patterns to match its contents.
     def with_upload_body(upload)
-      self.class.new(method, uri, body: upload, headers: headers, serialized_body: body)
+      self.class.new(method, uri, body: upload, headers: headers, serialized_body: body, **proxy_options)
     end
 
     # A copy that shares no mutable state with the original.
@@ -66,14 +69,15 @@ module WebMock
     end
 
     def hash
-      [method, uri, body, headers, multipart_form_content_type].hash
+      [method, uri, body, headers, multipart_form_content_type, proxy, proxy_unsupported_by].hash
     end
 
     def eql?(other)
       other.is_a?(RequestSignature) &&
         method == other.method && uri.eql?(other.uri) &&
         body.eql?(other.body) && headers.eql?(other.headers) &&
-        multipart_form_content_type == other.multipart_form_content_type
+        multipart_form_content_type == other.multipart_form_content_type &&
+        proxy == other.proxy && proxy_unsupported_by == other.proxy_unsupported_by
     end
     alias == eql?
 
@@ -93,6 +97,10 @@ module WebMock
 
     private
 
+    def proxy_options
+      proxy_unsupported_by ? {adapter: proxy_unsupported_by} : {proxy: proxy}
+    end
+
     def map_body_values(body, &block)
       case body
       when Array
@@ -109,6 +117,12 @@ module WebMock
     def assign_options(options)
       self.body = options[:body] if options.has_key?(:body)
       self.headers = options[:headers] if options.has_key?(:headers)
+      if options[:proxy]
+        @proxy = Util::Proxy.fields(options[:proxy])
+        @proxy.delete("scheme") if @proxy["scheme"] == "http"
+        @proxy.freeze
+      end
+      @proxy_unsupported_by = options.fetch(:adapter, "this HTTP library") unless options.key?(:proxy)
     end
 
   end

@@ -333,13 +333,14 @@ module WebMock
       # request. The request is left as it is, so it is sent as without
       # WebMock and encodes its form again when sent again, and the
       # signature gets the body it sends.
+      proxy = proxy_from_net_http(net_http)
       form = request.instance_variable_get(:@body_data)
       if form && body.nil? && request.body.nil?
         if WebMock::NetHTTPMultipartForm.form?(request)
-          return WebMock::NetHTTPMultipartForm.signature(method, uri, request, form, headers)
+          return WebMock::NetHTTPMultipartForm.signature(method, uri, request, form, headers, proxy)
         end
         body = URI.encode_www_form(form) if Hash === form || Array === form
-        return WebMock::RequestSignature.new(method, uri, body: body, headers: headers)
+        return WebMock::RequestSignature.new(method, uri, body: body, headers: headers, proxy: proxy)
       end
 
       if body != nil && body.respond_to?(:read)
@@ -348,7 +349,20 @@ module WebMock
         request.set_body_internal body
       end
 
-      WebMock::RequestSignature.new(method, uri, body: request.body, headers: headers)
+      WebMock::RequestSignature.new(method, uri, body: request.body, headers: headers, proxy: proxy)
+    end
+
+    def self.proxy_from_net_http(net_http)
+      # Reading proxy_address in environment mode can resolve the target host.
+      return if net_http.proxy_from_env? || !net_http.proxy_address
+      proxy = {
+        "host" => net_http.proxy_address,
+        "port" => net_http.proxy_port
+      }
+      proxy["scheme"] = "https" if net_http.instance_variable_get(:@proxy_use_ssl)
+      proxy["username"] = net_http.proxy_user if net_http.proxy_user
+      proxy["password"] = net_http.proxy_pass if net_http.proxy_pass
+      proxy
     end
 
     # Net::HTTP reads a body stream with IO.copy_stream, which always passes

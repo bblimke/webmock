@@ -55,7 +55,7 @@ module WebMock
 
   class RequestPattern
 
-    attr_reader :method_pattern, :uri_pattern, :body_pattern, :headers_pattern, :with_block
+    attr_reader :method_pattern, :uri_pattern, :body_pattern, :headers_pattern, :with_block, :proxy_pattern
 
     # History uses an opaque key so it needn't retain a matcher block or
     # an upload captured by that block. Changing the pattern replaces the key.
@@ -79,7 +79,7 @@ module WebMock
     end
 
     def matches_endpoint_for_diff?(signature)
-      method_pattern.matches?(signature.method) && uri_pattern.matches_for_body_diff?(signature.uri)
+      !proxy_pattern && method_pattern.matches?(signature.method) && uri_pattern.matches_for_body_diff?(signature.uri)
     end
 
     def initialize(method, uri, options = {})
@@ -87,6 +87,7 @@ module WebMock
       @uri_pattern     = create_uri_pattern(uri)
       @body_pattern    = nil
       @headers_pattern = nil
+      @proxy_pattern   = nil
       @with_block      = nil
       assign_options(options)
       @match_token = Object.new if @body_pattern
@@ -107,6 +108,7 @@ module WebMock
       token = @match_token
       matched = (@body_pattern.nil? || body_matches?(request_signature)) &&
         (@headers_pattern.nil? || @headers_pattern.matches_request?(request_signature)) &&
+        (@proxy_pattern.nil? || @proxy_pattern.matches?(request_signature)) &&
         (@with_block.nil? || @with_block.call(request_signature))
       yield(token, matched) if token && block_given?
       matched
@@ -117,6 +119,7 @@ module WebMock
       string << " #{@uri_pattern.to_s}"
       string << " with body #{@body_pattern.to_s}" if @body_pattern
       string << " with headers #{@headers_pattern.to_s}" if @headers_pattern
+      string << " with proxy #{@proxy_pattern.to_s}" if @proxy_pattern
       string << " with given block" if @with_block
       string
     end
@@ -133,10 +136,11 @@ module WebMock
       %w[body query].each do |key|
         options[key] = WebMock::Util::HashKeysStringifier.stringify_keys!(options[key], deep: true) if options.key?(key)
       end
-      HashValidator.new(options).validate_keys('body', 'headers', 'query', 'basic_auth')
+      HashValidator.new(options).validate_keys('body', 'headers', 'query', 'basic_auth', 'proxy')
       set_basic_auth_as_headers!(options)
       @body_pattern = BodyPattern.new(options['body']) if options.has_key?('body')
       @headers_pattern = HeadersPattern.new(options['headers']) if options.has_key?('headers')
+      @proxy_pattern = ProxyPattern.new(options['proxy']) if options.has_key?('proxy')
       @uri_pattern.add_query_params(options['query']) if options.has_key?('query')
     end
 
@@ -810,6 +814,49 @@ module WebMock
 
     def empty_headers?(headers)
       headers.nil? || headers == {}
+    end
+  end
+
+  class ProxyPattern
+    def initialize(pattern)
+      @pattern = String === pattern ? pattern.dup.freeze : pattern
+      @fields = case pattern
+      when Hash
+        unknown = pattern.keys.map(&:to_s) - Util::Proxy::FIELDS
+        raise ArgumentError, "Unknown proxy field: #{unknown.first}" unless unknown.empty?
+        Util::Proxy.fields(pattern)
+      when String
+        fields = Util::Proxy.parse(pattern)
+        raise ArgumentError, "Expected a proxy URL with a host" unless fields && fields["host"]
+        fields
+      when Regexp, nil then nil
+      else raise ArgumentError, "Expected proxy to be a URL, a Hash, a Regexp or nil"
+      end
+    end
+
+    def matches?(request)
+      if request.proxy_unsupported_by
+        raise ArgumentError, "WebMock cannot match proxy: with #{request.proxy_unsupported_by}. " \
+          "Proxy matching is supported by Net::HTTP, Excon, Patron, Curb and Typhoeus."
+      end
+
+      proxy = request.proxy
+      return proxy.nil? if @pattern.nil?
+      return false unless proxy && proxy["host"]
+      return @pattern.match?(Util::Proxy.url(proxy)) if Regexp === @pattern
+
+      @fields.all? do |key, value|
+        actual = key == "scheme" ? proxy.fetch(key, "http") : proxy[key]
+        value === actual
+      end
+    end
+
+    def to_s
+      if Hash === @pattern || (@fields && (@fields.key?("username") || @fields.key?("password")))
+        Util::Proxy.endpoint(@fields).inspect
+      else
+        @pattern.inspect
+      end
     end
   end
 

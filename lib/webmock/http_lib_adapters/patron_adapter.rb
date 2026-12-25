@@ -285,7 +285,8 @@ if defined?(::Patron::Session)
             req.action,
             uri.to_s,
             body: request_body,
-            headers: headers
+            headers: headers,
+            proxy: WebMock::Util::Proxy.curl(req.proxy, nil, req.proxy_type)
           )
           request_signature
         end

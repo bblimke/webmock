@@ -198,4 +198,56 @@ describe "Excon" do
 
   end
 
+  describe "proxy matching" do
+    before(:each) do
+      WebMock.disable_net_connect!
+      WebMock.reset!
+    end
+
+    it "should match request with correct proxy" do
+      stub_request(:get, "http://example.com/").with(
+        proxy: {"host" => "proxy.example.com", "port" => 8080}
+      ).to_return(body: "proxied")
+
+      response = Excon.new("http://example.com", proxy: "http://proxy.example.com:8080").get
+      expect(response.body).to eq("proxied")
+    end
+
+    it "should not match request with wrong proxy" do
+      stub_request(:get, "http://example.com/").with(
+        proxy: {"host" => "other-proxy.example.com", "port" => 8080}
+      )
+
+      expect {
+        Excon.new("http://example.com", proxy: "http://proxy.example.com:8080").get
+      }.to raise_error(WebMock::NetConnectNotAllowedError)
+    end
+
+    it "ignores an environment proxy and retains the explicitly configured endpoint" do
+      previous = ENV["http_proxy"]
+      ENV["http_proxy"] = "http://environment.test:3128"
+      url = "http://api.example.test/"
+      stub_request(:get, url).with(proxy: nil).to_return(body: "environment only")
+      stub_request(:get, url).with(proxy: "explicit.test:3128").to_return(body: "explicit")
+      expect(Excon.new(url).get.body).to eq("environment only")
+      expect(Excon.new(url, proxy: "http://explicit.test:3128").get.body).to eq("explicit")
+    ensure
+      ENV["http_proxy"] = previous
+    end
+
+    it "should match request without proxy when proxy pattern is nil" do
+      stub_request(:get, "http://example.com/").with(proxy: nil).to_return(body: "direct")
+
+      response = Excon.new("http://example.com").get
+      expect(response.body).to eq("direct")
+    end
+
+    it "should match request with proxy when no proxy pattern is specified" do
+      stub_request(:get, "http://example.com/").to_return(body: "any")
+
+      response = Excon.new("http://example.com", proxy: "http://proxy.example.com:8080").get
+      expect(response.body).to eq("any")
+    end
+  end
+
 end

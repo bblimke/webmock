@@ -110,10 +110,13 @@ if defined?(Excon)
           params = params.dup
           params.delete(:user)
           params.delete(:password)
+          params.delete(:proxy)
+          explicit_proxy = params.dig(:__construction_args, :proxy)
           method  = (params.delete(:method) || :get).to_s.downcase.to_sym
           params[:query] = to_query(params[:query]) if params[:query].is_a?(Hash)
           uri = Addressable::URI.new(params).to_s
-          WebMock::RequestSignature.new method, uri, body: body_from(params), headers: params[:headers]&.transform_keys(&:to_s)
+          WebMock::RequestSignature.new method, uri, body: body_from(params), headers: params[:headers]&.transform_keys(&:to_s),
+            proxy: WebMock::Util::Proxy.parse(explicit_proxy)
         end
 
         def self.body_from(params)
@@ -221,6 +224,7 @@ if defined?(Excon)
   Excon::Connection.class_eval do
     def self.new(args = {})
       args.delete(:__construction_args)
+      args = args.merge(proxy: Excon.defaults[:proxy]) if !args.key?(:proxy) && Excon.defaults[:proxy]
       super(args).tap do |instance|
         instance.data[:__construction_args] = args
       end

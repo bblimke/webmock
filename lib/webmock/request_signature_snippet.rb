@@ -60,7 +60,8 @@ module WebMock
       # A new signature rather than a copy, which would copy the body, and
       # some bodies, such as Curb's Curl::PostField, can't be copied.
       RequestSignature.new(request_signature.method, request_signature.uri,
-        body: form_type ? nil : request_signature.body, headers: headers)
+        body: form_type ? nil : request_signature.body, headers: headers,
+        proxy: request_signature.respond_to?(:proxy) ? request_signature.proxy : nil)
     end
 
     def add_body_diff(stub, text)

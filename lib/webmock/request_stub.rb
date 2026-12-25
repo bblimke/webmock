@@ -148,6 +148,9 @@ module WebMock
       if (signature.headers && !signature.headers.empty?)
         stub.with(headers: signature.headers)
       end
+      if signature.respond_to?(:proxy) && signature.proxy && signature.proxy["host"]
+        stub.with(proxy: Util::Proxy.endpoint(signature.proxy))
+      end
       stub
     end
 

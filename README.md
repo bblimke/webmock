@@ -11,7 +11,7 @@ Features
 
 * Stubbing HTTP requests at low http client lib level (no need to change tests when you change HTTP library)
 * Setting and verifying expectations on HTTP requests
-* Matching requests based on method, URI, headers and body
+* Matching requests based on method, URI, headers, body and proxy
 * Smart matching of the same URIs in different representations (also encoded and non encoded forms)
 * Smart matching of the same headers in different representations.
 * Support for Test::Unit
@@ -284,6 +284,33 @@ stub_request(:get, "www.example.com").
 stub_request(:get, "www.example.com").
   with(headers: hash_excluding("Authorization"))    # requests without an Authorization header
 ```
+
+### Matching an explicitly configured proxy
+
+Use `with(proxy: ...)` to check which proxy your code passes to its HTTP client.
+For example, this stub matches a request made through the proxy on port 3128:
+
+```ruby
+url = "http://api.example.com/orders"
+stub_request(:get, url).with(proxy: "proxy.example.com:3128")
+
+http = Net::HTTP.new("api.example.com", 80, "proxy.example.com", 3128)
+http.get("/orders")
+
+assert_requested(:get, url, proxy: { host: "proxy.example.com", port: 3128 })
+```
+
+A URL without a scheme means HTTP. A hash checks only the fields you give
+(`host`, `port`, `scheme`, `username`, or `password`). A regexp matches the
+proxy URL without credentials.
+
+`with(proxy: nil)` matches when the client has no proxy set in code, even if
+`http_proxy` or `https_proxy` is set in the environment. Leave out `proxy:`
+to match either way.
+
+Net::HTTP, Excon, Patron, Curb and Typhoeus support proxy matching. Using a
+proxy matcher with another client raises an error explaining which clients
+support it.
 
 ### Matching requests against provided block
 
@@ -1108,6 +1135,7 @@ An executed request matches stubbed request if it passes following criteria:
 - And request method is the same as stubbed request method or stubbed request method is :any
 - And request body is the same as stubbed request body or stubbed request body is not specified
 - And request headers match stubbed request headers, or stubbed request headers match a subset of request headers, or stubbed request headers are not specified
+- And request proxy matches stubbed request proxy pattern (Hash, String, Regexp, or nil), or stubbed request proxy is not specified
 - And request matches provided block or block is not provided
 
 ## Precedence of stubs
