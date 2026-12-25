@@ -286,7 +286,10 @@ module WebMock
     def query_params_matches?(uri)
       return true if @query_params.nil?
 
-      actual = WebMock::Util::QueryMapper.query_to_values(uri.query, notation: Config.instance.query_values_notation)
+      query = uri.query
+      # A URI without a query has no params, which hash_excluding matches.
+      query ||= "" if @query_params.is_a?(WebMock::Matchers::HashArgumentMatcher)
+      actual = WebMock::Util::QueryMapper.query_to_values(query, notation: Config.instance.query_values_notation)
       actual = sorted_query_values(actual) if @query_params.is_a?(Array)
       @query_params == actual
     end
