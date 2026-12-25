@@ -4,6 +4,18 @@
 
 ## Fixes that can fail a spec
 
+* Match requests without a query string when a stub uses `hash_excluding` (#1165)
+
+    `with(query: hash_excluding(status: "paid"))` now matches `/orders` as well as `/orders?status=open`. Previously it skipped `/orders`. If you declared this stub after another stub for `/orders`, it can now supply the response. Assertions using the same matcher also count requests without a query string.
+
+    Thanks to [jusbenny0](https://github.com/jusbenny0) for the fix.
+
+* Match UTF-8 parameter names in form bodies and query hashes (#1164)
+
+    A stub with `body: {"prénom" => "Zoé"}` now matches a URL-encoded form sent with that field name. The same fix applies to query matchers such as `hash_including("prénom" => "Zoé")`. If your stub used `"prénom".b` as a workaround, remove the `.b`.
+
+    Thanks to [vikashagarwal](https://github.com/vikashagarwal) for the fix.
+
 * Require every value when matching repeated query keys (#490)
 
     A stub for `?sort=country&sort=name` now requires both values in that order. Previously it also matched a request for just `?sort=name`. Use the URL or `with(query: "sort=country&sort=name")` to match repeated keys. Request history and failure messages show both values.

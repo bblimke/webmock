@@ -385,6 +385,7 @@ stub_request(:get, "www.example.com").
 
 RestClient.get("http://www.example.com/?a=b")    # ===> Failure
 RestClient.get("http://www.example.com/?a=c")    # ===> Success
+RestClient.get("http://www.example.com/")        # ===> Success
 ```
 
 ### Matching repeated query params
