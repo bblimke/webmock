@@ -61,6 +61,8 @@ unless RUBY_PLATFORM =~ /java/
       describe "recording redirects" do
         include LocalHTTPServer
 
+        after { WebMock.disable_net_connect! }
+
         it "records empty headers when the next connection closes before sending a response" do
           responses = []
           WebMock.after_request { |_request, response| responses << response }
@@ -80,6 +82,378 @@ unless RUBY_PLATFORM =~ /java/
           expect(responses.last.headers).to eq({})
         ensure
           WebMock.reset_callbacks
+        end
+
+        it "updates Host and Cookie headers on real cross-host redirects" do
+          destination_port = nil
+          destination_requests = capture_requests(response: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok") do |destination|
+            destination_port = destination
+            location = "http://127.0.0.1:#{destination}/next"
+            redirect = "HTTP/1.1 302 Found\r\nLocation: #{location}\r\nSet-Cookie: sid=abc\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            capture_requests(response: redirect) do |origin|
+              EM.run do
+                request = EM::HttpRequest.new("http://127.0.0.1:#{origin}/start").get(redirects: 1)
+                request.callback { EM.stop }
+                request.errback { EM.stop }
+              end
+            end
+          end
+
+          head = destination_requests.first.first
+          expect(head).to match(/^Host: 127\.0\.0\.1:#{destination_port}\r\n/i)
+          expect(head).to match(/^Cookie: sid=abc\r\n/i)
+          expect(WebMock).to have_requested(:get, "http://127.0.0.1:#{destination_port}/next").
+            with(headers: {"Host" => "127.0.0.1:#{destination_port}", "Cookie" => "sid=abc"})
+        end
+      end
+
+      describe "following stubbed redirects" do
+        include LocalHTTPServer
+
+        before { WebMock.disable_net_connect! }
+        after { WebMock.disable_net_connect! }
+
+        def perform(uri, method: :get, **options)
+          events = []
+          client = nil
+          EM.run do
+            http = EM::HttpRequest.new(uri).public_send(method, options)
+            http.headers { |h| events << [:headers, h.status] }
+            http.callback { |c| client = c; events << [:callback, c.response_header.status, c.response]; EM.stop }
+            http.errback { |c| client = c; events << [:errback, c.error]; EM.stop }
+          end
+          [client, events]
+        end
+
+        def with_single_request_server(response)
+          server = TCPServer.new("127.0.0.1", 0)
+          thread = Thread.new do
+            client = server.accept
+            begin
+              head = +""
+              while (line = client.gets) && line != "\r\n"
+                head << line
+              end
+              client.write(response)
+              head
+            ensure
+              client.close
+            end
+          end
+          thread.report_on_exception = false
+          yield server.addr[1], thread
+        ensure
+          thread&.kill
+          server&.close
+        end
+
+        it "follows a stubbed redirect when redirects option is given" do
+          stub_request(:get, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "http://www.example.com/new"}, body: "old")
+          stub_request(:get, "http://www.example.com/new").
+            to_return(status: 200, body: "new")
+
+          after_urls = []
+          WebMock.after_request { |req, _res| after_urls << req.uri.to_s }
+
+          client, events = perform("http://www.example.com/old", redirects: 1)
+
+          expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "new"]])
+          expect(client.response_header.status).to eq(200)
+          expect(client.response).to eq("new")
+          expect(client.last_effective_url).to eq(Addressable::URI.parse("http://www.example.com/new"))
+          expect(client.redirects).to eq(1)
+          expect(WebMock).to have_requested(:get, "http://www.example.com/old").once
+          expect(WebMock).to have_requested(:get, "http://www.example.com/new").once
+          expect(after_urls).to eq(["http://www.example.com:80/old", "http://www.example.com:80/new"])
+        ensure
+          WebMock.reset_callbacks
+        end
+
+        it "does not follow a stubbed redirect when redirects is not given or zero" do
+          stub_request(:get, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "http://www.example.com/new"}, body: "old")
+          stub_request(:get, "http://www.example.com/new").
+            to_return(status: 200, body: "new")
+
+          client, events = perform("http://www.example.com/old")
+
+          expect(events).to eq([[:headers, 302], [:callback, 302, "old"]])
+          expect(client.last_effective_url).to eq(Addressable::URI.parse("http://www.example.com/old"))
+          expect(client.redirects).to eq(0)
+          expect(WebMock).not_to have_requested(:get, "http://www.example.com/new")
+        end
+
+        it "follows multiple stubbed redirects and stops at the redirect limit" do
+          stub_request(:get, "http://www.example.com/a").
+            to_return(status: 302, headers: {"Location" => "/b"}, body: "a")
+          stub_request(:get, "http://www.example.com/b").
+            to_return(status: 302, headers: {"Location" => "/c"}, body: "b")
+          stub_request(:get, "http://www.example.com/c").
+            to_return(status: 200, body: "c")
+
+          client, events = perform("http://www.example.com/a", redirects: 2)
+          expect(events).to eq([[:headers, 302], [:headers, 302], [:headers, 200], [:callback, 200, "c"]])
+          expect(client.last_effective_url).to eq(Addressable::URI.parse("http://www.example.com/c"))
+          expect(client.redirects).to eq(2)
+
+          WebMock.reset_executed_requests!
+
+          limited, limited_events = perform("http://www.example.com/a", redirects: 1)
+          expect(limited_events).to eq([[:headers, 302], [:headers, 302], [:callback, 302, "b"]])
+          expect(limited.last_effective_url).to eq(Addressable::URI.parse("http://www.example.com/b"))
+          expect(limited.redirects).to eq(1)
+          expect(WebMock).not_to have_requested(:get, "http://www.example.com/c")
+        end
+
+        it "resolves relative locations, fragments, and uppercase schemes" do
+          stub_request(:get, "http://www.example.com/dir/start").
+            to_return(status: 302, headers: {"Location" => "sibling"})
+          stub_request(:get, "http://www.example.com/dir/sibling").
+            to_return(status: 302, headers: {"Location" => "HTTP://other.example.com/docs#install"})
+          stub_request(:get, "http://other.example.com/docs").
+            with(headers: {"Host" => "other.example.com"}).
+            to_return(status: 200, body: "docs")
+
+          client, _events = perform("http://www.example.com/dir/start", redirects: 2)
+
+          expect(client.response_header.status).to eq(200)
+          expect(client.response).to eq("docs")
+          expect(client.last_effective_url.to_s).to eq("HTTP://other.example.com/docs#install")
+        end
+
+        it "forwards cookies, updates Host, and replaces initial query params on redirect" do
+          stub_request(:get, "http://first.example.com/old?x=1").
+            to_return(status: 302, headers: {
+              "Location" => "http://second.example.com/new?y=2",
+              "Set-Cookie" => "sid=abc; domain=.example.com; path=/"
+            })
+          stub_request(:get, "http://second.example.com/new?y=2").
+            with(headers: {"Host" => "second.example.com", "Cookie" => "sid=abc"}).
+            to_return(status: 200, body: "with-cookie")
+
+          client, _events = perform("http://first.example.com/old", query: {x: 1}, redirects: 1)
+          expect(client.response).to eq("with-cookie")
+
+          stub_request(:get, "http://second.example.com/new?y=2").
+            with(headers: hash_excluding("Cookie")).
+            to_return(status: 200, body: "without-cookie")
+
+          client_no_cookies, _events = perform("http://first.example.com/old", query: {x: 1}, redirects: 1, pass_cookies: false)
+          expect(client_no_cookies.response).to eq("without-cookie")
+        end
+
+        it "follows a stubbed HEAD redirect" do
+          stub_request(:head, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "/new", "Content-Length" => "3"})
+          stub_request(:head, "http://www.example.com/new").
+            to_return(status: 200, headers: {"Content-Length" => "5"})
+
+          client, events = perform("http://www.example.com/old", method: :head, redirects: 1)
+
+          expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, ""]])
+          expect(client.response_header["CONTENT_LENGTH"]).to eq("5")
+          expect(client.redirects).to eq(1)
+        end
+
+        it "follows a stubbed POST redirect preserving method and body" do
+          stub_request(:post, "http://www.example.com/old").with(body: "hello").
+            to_return(status: 302, headers: {"Location" => "/new"})
+          stub_request(:post, "http://www.example.com/new").with(body: "hello").
+            to_return(status: 200, body: "posted")
+
+          client, _events = perform("http://www.example.com/old", method: :post, body: "hello", redirects: 1)
+          expect(client.response).to eq("posted")
+        end
+
+        it "streams response chunks across a stubbed redirect" do
+          stub_request(:get, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "/new"}, body: "old")
+          stub_request(:get, "http://www.example.com/new").
+            to_return(status: 200, body: "new")
+
+          chunks = []
+          final_status = nil
+          EM.run do
+            http = EM::HttpRequest.new("http://www.example.com/old").get(redirects: 1)
+            http.stream { |chunk| chunks << chunk }
+            http.callback { |c| final_status = c.response_header.status; EM.stop }
+          end
+
+          expect(chunks).to eq(["old", "new"])
+          expect(final_status).to eq(200)
+        end
+
+        it "runs request middleware per hop and lets response middleware stop a redirect" do
+          stub_request(:get, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "/new"}, body: "old")
+          stub_request(:get, "http://www.example.com/new").
+            to_return(status: 200, body: "new")
+
+          seen_uris = []
+          req_middleware = Class.new do
+            define_method(:request) do |client, head, body|
+              seen_uris << client.req.uri.to_s
+              [head, body]
+            end
+          end
+
+          EM.run do
+            conn = EM::HttpRequest.new("http://www.example.com/old")
+            conn.use req_middleware
+            http = conn.get(redirects: 1)
+            http.callback { EM.stop }
+          end
+          expect(seen_uris).to eq(["http://www.example.com/old", "http://www.example.com/new"])
+
+          stop_middleware = Class.new do
+            def response(resp)
+              resp.req.redirects = 0
+            end
+          end
+
+          WebMock.reset_executed_requests!
+          stopped = nil
+          EM.run do
+            conn = EM::HttpRequest.new("http://www.example.com/old")
+            conn.use stop_middleware
+            http = conn.get(redirects: 1)
+            http.callback { |c| stopped = c; EM.stop }
+          end
+          expect(stopped.response_header.status).to eq(302)
+          expect(WebMock).not_to have_requested(:get, "http://www.example.com/new")
+        end
+
+        it "raises NetConnectNotAllowedError when a stubbed redirect target is not stubbed" do
+          stub_request(:get, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "http://www.example.com/unstubbed"})
+
+          expect {
+            perform("http://www.example.com/old", redirects: 1)
+          }.to raise_error(WebMock::NetConnectNotAllowedError, %r{GET http://www\.example\.com/unstubbed})
+        end
+
+        it "raises NetConnectNotAllowedError when a real redirect target is blocked" do
+          WebMock.disable_net_connect!(allow: "127.0.0.1")
+          redirect = "HTTP/1.1 302 Found\r\nLocation: http://blocked.example.test/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+          with_single_request_server(redirect) do |port, _thread|
+            expect {
+              perform("http://127.0.0.1:#{port}/start", redirects: 1)
+            }.to raise_error(WebMock::NetConnectNotAllowedError, %r{GET http://blocked\.example\.test/next})
+          end
+        end
+
+        it "follows a stubbed redirect to an allowed real server" do
+          WebMock.disable_net_connect!(allow_localhost: true)
+          response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nreal"
+
+          with_single_request_server(response) do |port, thread|
+            stub_request(:get, "https://stubbed.example.test/old").
+              to_return(status: 302, headers: {"Location" => "http://127.0.0.1:#{port}/real"})
+
+            client, events = perform("https://stubbed.example.test/old", redirects: 1)
+
+            expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "real"]])
+            expect(client.last_effective_url).to eq(Addressable::URI.parse("http://127.0.0.1:#{port}/real"))
+            expect(thread.value).to include("GET /real HTTP/1.1")
+          end
+        end
+
+        it "follows a real redirect to a stubbed destination without connecting to the destination" do
+          stub_request(:get, "http://stubbed.example.test/final").
+            to_return(status: 200, body: "stubbed-final")
+          redirect = "HTTP/1.1 302 Found\r\nLocation: http://stubbed.example.test/final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+          client = nil
+          events = nil
+          capture_requests(response: redirect) do |origin|
+            client, events = perform("http://127.0.0.1:#{origin}/start", redirects: 1)
+          end
+
+          expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "stubbed-final"]])
+          expect(client.last_effective_url).to eq(Addressable::URI.parse("http://stubbed.example.test/final"))
+          expect(WebMock).to have_requested(:get, "http://stubbed.example.test/final").once
+        end
+
+        it "fails with errback when a stubbed redirect has an invalid Location header" do
+          stub_request(:get, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "http://"}, body: "old")
+
+          client, events = perform("http://www.example.com/old", redirects: 1)
+
+          expect(events).to eq([[:headers, 302], [:errback, "Location header format error"]])
+          callback_called = false
+          client.callback { callback_called = true }
+          expect(callback_called).to eq(false)
+        end
+
+        it "fails with errback when the redirected stubbed request times out" do
+          stub_request(:get, "http://www.example.com/old").
+            to_return(status: 302, headers: {"Location" => "http://www.example.com/slow"})
+          stub_request(:get, "http://www.example.com/slow").to_timeout
+
+          client, events = perform("http://www.example.com/old", redirects: 1)
+
+          expect(events).to eq([[:headers, 302], [:errback, Errno::ETIMEDOUT]])
+          expect(client.error).to eq(Errno::ETIMEDOUT)
+        end
+
+        context "with keepalive enabled" do
+          it "follows a same-origin stubbed redirect" do
+            stub_request(:get, "http://www.example.com/old").
+              to_return(status: 302, headers: {"Location" => "/new"}, body: "")
+            stub_request(:get, "http://www.example.com/new").
+              to_return(status: 200, body: "new")
+
+            client, events = perform("http://www.example.com/old", redirects: 1, keepalive: true)
+
+            expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "new"]])
+            expect(client.last_effective_url).to eq(Addressable::URI.parse("http://www.example.com/new"))
+          end
+
+          it "follows a cross-origin stubbed redirect" do
+            stub_request(:get, "http://first.example.com/old").
+              to_return(status: 302, headers: {"Location" => "http://second.example.com/new"}, body: "")
+            stub_request(:get, "http://second.example.com/new").
+              with(headers: {"Host" => "second.example.com"}).
+              to_return(status: 200, body: "other")
+
+            client, events = perform("http://first.example.com/old", redirects: 1, keepalive: true)
+
+            expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "other"]])
+            expect(client.last_effective_url).to eq(Addressable::URI.parse("http://second.example.com/new"))
+          end
+
+          it "raises NetConnectNotAllowedError on unstubbed same-origin and cross-origin redirects" do
+            stub_request(:get, "http://first.example.com/same").
+              to_return(status: 302, headers: {"Location" => "/unstubbed"})
+            stub_request(:get, "http://first.example.com/cross").
+              to_return(status: 302, headers: {"Location" => "http://second.example.com/unstubbed"})
+
+            expect {
+              perform("http://first.example.com/same", redirects: 1, keepalive: true)
+            }.to raise_error(WebMock::NetConnectNotAllowedError, %r{GET http://first\.example\.com/unstubbed})
+
+            expect {
+              perform("http://first.example.com/cross", redirects: 1, keepalive: true)
+            }.to raise_error(WebMock::NetConnectNotAllowedError, %r{GET http://second\.example\.com/unstubbed})
+          end
+
+          it "follows a same-origin stubbed redirect to an allowed real server" do
+            WebMock.disable_net_connect!(allow_localhost: true)
+            response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nreal"
+
+            with_single_request_server(response) do |port, _thread|
+              stub_request(:get, "http://127.0.0.1:#{port}/old").
+                to_return(status: 302, headers: {"Location" => "/real"}, body: "")
+
+              client, events = perform("http://127.0.0.1:#{port}/old", redirects: 1, keepalive: true)
+
+              expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "real"]])
+              expect(client.last_effective_url).to eq(Addressable::URI.parse("http://127.0.0.1:#{port}/real"))
+            end
+          end
         end
       end
 
