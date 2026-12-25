@@ -5,7 +5,7 @@ require 'uri'
 module WebMock
   module Util
     module Proxy
-      # libcurl's CURLOPT_PROXYTYPE values. A scheme in the URL takes precedence.
+      # libcurl's CURLOPT_PROXYTYPE values.
       CURL_SCHEMES = {0 => 'http', 1 => 'http', 2 => 'https', 4 => 'socks4',
                       5 => 'socks5', 6 => 'socks4a', 7 => 'socks5h',
                       http_1_0: 'http', socks5_hostname: 'socks5h'}.freeze
@@ -39,7 +39,7 @@ module WebMock
         # Split the URL to preserve an omitted port. URI::HTTP would fill it in
         # before the caller can apply its own default (1080 for libcurl).
         scheme, userinfo, host, port = ::URI::RFC3986_PARSER.split(url)
-        return {} unless host
+        return {} if host.to_s.empty?
         user, password = userinfo.split(':', 2) if userinfo
         port ||= yield(scheme) if block_given?
         fields({scheme: scheme, host: host, port: port,
@@ -54,12 +54,15 @@ module WebMock
       def self.curl(url, options)
         return if url.nil? || url == ''
         options = options.transform_keys { |key| key.to_s == "proxy_type" ? "proxytype" : key.to_s }
+        proxy = parse(url)
+        return proxy unless proxy && proxy["host"]
+        # curl uses CURLOPT_PROXYTYPE for an http or scheme-less URL. An
+        # explicit https or SOCKS scheme takes precedence over that option.
         type = options["proxytype"]
-        proxy = parse(url, default_scheme: CURL_SCHEMES.fetch(type, type || 'http')) do |scheme|
-          options["proxyport"] || (scheme.casecmp?('https') ? 443 : 1080)
-        end
+        proxy["scheme"] = CURL_SCHEMES.fetch(type, type.to_s) if type && proxy["scheme"] == "http"
+        proxy["port"] ||= options["proxyport"] || (proxy["scheme"] == "https" ? 443 : 1080)
         # Credentials in the URL take precedence over CURLOPT_PROXYUSERPWD.
-        return proxy unless proxy && proxy["host"] && !proxy.key?("username")
+        return proxy if proxy.key?("username")
 
         # curl applies combined and individual credential options in setter order.
         username = password = nil

@@ -504,6 +504,17 @@ unless RUBY_PLATFORM =~ /java/
         expect(Typhoeus.get(url, proxy: "https://proxy.test").body).to eq("proxied")
       end
 
+      it "uses the curl proxy type for an http URL and the URL scheme for an explicit SOCKS or HTTPS URL" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).with(proxy: "socks5://proxy.test:1080").to_return(body: "socks")
+        stub_request(:get, url).with(proxy: "https://proxy.test:443").to_return(body: "https")
+
+        expect(Typhoeus.get(url, proxy: "http://proxy.test", proxytype: :socks5).body).to eq("socks")
+        expect(Typhoeus.get(url, proxy: "http://proxy.test", proxytype: :https).body).to eq("https")
+        expect(Typhoeus.get(url, proxy: "socks5://proxy.test", proxytype: :https).body).to eq("socks")
+        expect(Typhoeus.get(url, proxy: "https://proxy.test", proxytype: :socks5).body).to eq("https")
+      end
+
       it "matches a portless proxy URL while recording curl's effective port" do
         url = "http://www.example.com/"
         stub_request(:get, url).with(proxy: "http://proxy.test")

@@ -1847,6 +1847,11 @@ describe WebMock::RequestPattern do
     end
 
     describe "when proxy pattern" do
+      it "rejects a proxy URL without a hostname" do
+        expect { WebMock::RequestPattern.new(:get, "www.example.com", proxy: "http://") }.
+          to raise_error(ArgumentError, /proxy URL with a host/)
+      end
+
       it "should match when proxy hash matches exactly" do
         proxy = {"host" => "proxy.example.com", "port" => 8080}
         expect(WebMock::RequestPattern.new(:get, "www.example.com", proxy: {"host" => "proxy.example.com", "port" => 8080})).
