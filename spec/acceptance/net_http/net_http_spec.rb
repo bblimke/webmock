@@ -19,9 +19,11 @@ describe "Net:HTTP" do
       to_return { |request| {body: request.uri.query} }
 
     expect(Net::HTTP.post_form(URI("#{url}?#{query}"), form).body).to eq(query)
-    expect {
-      Net::HTTP.post_form(URI("#{url}?header=Reply-To"), form)
-    }.to raise_error(WebMock::NetConnectNotAllowedError)
+    WebMock.disable_net_connect! do
+      expect {
+        Net::HTTP.post_form(URI("#{url}?header=Reply-To"), form)
+      }.to raise_error(WebMock::NetConnectNotAllowedError)
+    end
     expect(stub).to have_been_requested.once
     expect(a_request(:post, "#{url}?#{query}")).to have_been_made.once
   end
