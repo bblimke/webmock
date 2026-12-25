@@ -174,7 +174,44 @@ unless RUBY_PLATFORM =~ /java/
           end
         end
 
-        [:get, :get_file, :get_stream].each do |method|
+        def download_after_last_redirect(response)
+          @sess.max_redirects = 1
+          capture_requests(response: response) do |port|
+            stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => "http://127.0.0.1:#{port}/new"})
+            Dir.mktmpdir do |dir|
+              path = File.join(dir, "download")
+              File.binwrite(path, "old contents")
+              yield path
+            end
+          end
+        end
+
+        it "leaves the download empty when a real response exceeds the redirect limit" do
+          reply = "HTTP/1.1 302 Found\r\nLocation: /one-too-many\r\nContent-Length: 13\r\nConnection: close\r\n\r\nredirect body"
+          download_after_last_redirect(reply) do |path|
+            expect { @sess.get_file("/old", path) }.to raise_error(Patron::TooManyRedirects)
+            expect(File.binread(path)).to eq("")
+          end
+        end
+
+        it "writes the final response when a download uses exactly the allowed number of redirects" do
+          body = "file contents\x00\xff".b
+          reply = "HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n".b + body
+          download_after_last_redirect(reply) do |path|
+            expect(@sess.get_file("/old", path).redirect_count).to eq(1)
+            expect(File.binread(path)).to eq(body)
+          end
+        end
+
+        it "keeps partial file contents when the final response ends early" do
+          reply = "HTTP/1.1 200 OK\r\nContent-Length: 99\r\nConnection: close\r\n\r\npartial contents"
+          download_after_last_redirect(reply) do |path|
+            expect { @sess.get_file("/old", path) }.to raise_error(Patron::PartialFileError)
+            expect(File.binread(path)).to eq("partial contents")
+          end
+        end
+
+        [:get, :get_stream].each do |method|
           next unless Patron::Session.public_method_defined?(method)
           it "enforces the redirect limit when #{method} reaches a real server after the last allowed hop" do
             @sess.max_redirects = 1
@@ -182,11 +219,7 @@ unless RUBY_PLATFORM =~ /java/
             capture_requests(response: reply) do |port|
               stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => "http://127.0.0.1:#{port}/new"})
               expect {
-                if method == :get_file
-                  Dir.mktmpdir { |dir| @sess.get_file("/old", File.join(dir, "download")) }
-                else
-                  @sess.public_send(method, "/old") { raise "unexpected stream" }
-                end
+                @sess.public_send(method, "/old") { raise "unexpected stream" }
               }.to raise_error(Patron::TooManyRedirects)
             end
           end

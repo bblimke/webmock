@@ -39,7 +39,11 @@ if defined?(::Patron::Session)
               PatronAdapter.invoke_callbacks(request_signature, webmock_response)
               res
             else
-              res = super(req)
+              res = if !STREAMS_IO_UPLOADS && req.action == :get && req.file_name && redirects > 0 && req.max_redirects == 0
+                download_at_redirect_limit(req, req.file_name, redirects) { |download| super(download) }
+              else
+                super(req)
+              end
               PatronAdapter.handle_real_response(req, request_signature, res, redirects)
               res
             end
@@ -82,10 +86,59 @@ if defined?(::Patron::Session)
                 PatronAdapter.invoke_callbacks(request_signature, webmock_response)
                 res
               else
-                res = super(req, path)
+                res = if redirects > 0 && req.max_redirects == 0
+                  download_at_redirect_limit(req, path, redirects)
+                else
+                  super(req, path)
+                end
                 PatronAdapter.handle_real_response(req, request_signature, res, redirects)
                 res
               end
+            end
+
+            # Read the headers before copying bytes, as libcurl does when it
+            # enforces the limit itself. A final response still streams to disk.
+            def download_at_redirect_limit(req, path, redirects)
+              File.open(path, "wb") do |file|
+                stream = run_stream(req) do |head|
+                  PatronAdapter.check_redirect_limit(head, redirects)
+                  IO.copy_stream(head, file)
+                end
+                stats = stream.__send__(:receipt)
+                response_class.new(url: stats.url, status: stats.status, redirect_count: stats.redirect_count,
+                  header_data: stream.__send__(:header_data), body: nil,
+                  default_charset: default_response_charset, timings: stats.timings)
+              end
+            end
+          else
+            private
+
+            # Before 1.1 Patron wrote straight to a path in C and returned the
+            # headers afterwards. Stage only the last allowed hop in this case.
+            def download_at_redirect_limit(req, path, redirects)
+              require 'tempfile'
+              begin
+                output = File.open(path, "wb")
+              rescue SystemCallError
+                raise ArgumentError, "Unable to open specified file."
+              end
+              Tempfile.create("webmock-patron") do |staged|
+                staged.close
+                download = req.dup
+                download.file_name = staged.path
+                begin
+                  response = yield download
+                rescue ::Patron::Error
+                  # Keep partial downloads when the transfer itself failed.
+                  IO.copy_stream(staged.path, output)
+                  raise
+                end
+                PatronAdapter.check_redirect_limit(response, redirects)
+                IO.copy_stream(staged.path, output)
+                response
+              end
+            ensure
+              output&.close
             end
           end
         end
@@ -384,13 +437,17 @@ if defined?(::Patron::Session)
             {lib: :patron}, request_signature, webmock_response)
         end
 
+        def self.check_redirect_limit(response, redirects)
+          if redirect_location(response.status, response.headers)
+            raise ::Patron::TooManyRedirects, "Maximum (#{redirects}) redirects followed"
+          end
+        end
+
         def self.handle_real_response(req, request_signature, patron_response, redirects)
           if redirects > 0
             # A zero limit tells Patron to return a redirect without following
             # it. When stubbed hops used up the budget, that redirect is an error.
-            if req.max_redirects == 0 && redirect_location(patron_response.status, patron_response.headers)
-              raise ::Patron::TooManyRedirects, "Maximum (#{redirects}) redirects followed"
-            end
+            check_redirect_limit(patron_response, redirects) if req.max_redirects == 0
             # Patron only counts the hops after the last stub. A stream's
             # receipt also reads this counter when the block finishes.
             patron_response.instance_variable_set(:@redirect_count, patron_response.redirect_count + redirects)
