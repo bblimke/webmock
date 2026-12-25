@@ -670,7 +670,7 @@ This allows real requests to other hosts. A request to `billing.example.com` nee
 
 `disallow:` accepts the same hosts, URLs, regular expressions, callables and `:selenium` rule as `allow:`. A URL with a path matches that exact path and query, so blocking `https://api.example/charge` still allows `https://api.example/charge?id=1`. Use a host name to block every path on that host.
 
-When Patron, Curb, or Typhoeus follows redirects inside libcurl, WebMock checks only the initial request. For direct access to an async-http connection pool, use a host rule because WebMock sees only the pool endpoint.
+Patron follows a stubbed redirect according to `session.max_redirects`. Stub each destination, or set the limit to `0` to test the redirect response itself. When Patron, Curb, or Typhoeus follows redirects from a real response inside libcurl, WebMock checks only the request handed to libcurl. For direct access to an async-http connection pool, use a host rule because WebMock sees only the pool endpoint.
 
 ### External requests can be disabled while allowing localhost
 

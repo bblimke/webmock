@@ -40,6 +40,17 @@ unless RUBY_PLATFORM =~ /java/
       end
 
       describe "stubbed redirects" do
+        include LocalHTTPServer
+
+        def redirect_chain(status)
+          replies = ["HTTP/1.1 #{status} Redirect\r\nLocation: /destination\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                     LocalHTTPServer::EMPTY_RESPONSE]
+          capture_requests(2, response: ->(socket) { socket.write(replies.shift) }) do |port|
+            native = WebMock::HttpLibAdapters::PatronAdapter::OriginalPatronSession.new
+            yield native, "http://127.0.0.1:#{port}/source"
+          end.last
+        end
+
         before do
           stub_request(:get, "www.example.com/a").to_return(status: 302, headers: {"Location" => "/b"})
           stub_request(:get, "www.example.com/b").to_return(status: 301, headers: {"Location" => "c"})
@@ -66,6 +77,88 @@ unless RUBY_PLATFORM =~ /java/
           @sess.max_redirects = 1
           expect { @sess.get("/a") }.to raise_error(Patron::TooManyRedirects)
           expect(a_request(:get, "www.example.com/c")).not_to have_been_made
+        end
+
+        [301, 302, 303, 307, 308].each do |status|
+          [:post, :put, :patch].each do |method|
+            it "sends the same method and body as Patron after a #{status} for #{method.upcase}" do
+              head, body = redirect_chain(status) { |session, url| session.public_send(method, url, "sample") }
+              stub_request(method, "#{@sess.base_url}/source").to_return(status: status, headers: {"Location" => "/destination"})
+              destination = stub_request(head.split.first.downcase.to_sym, "#{@sess.base_url}/destination").with(body: body)
+              @sess.public_send(method, "/source", "sample")
+              expect(destination).to have_been_requested.once
+            end
+          end
+        end
+
+        it "resends a file after a 302 the same way as Patron" do
+          Dir.mktmpdir do |dir|
+            path = File.join(dir, "upload")
+            File.binwrite(path, "sample")
+            head, body = redirect_chain(302) { |session, url| session.post_file(url, path) }
+            stub_request(:post, "#{@sess.base_url}/source").to_return(status: 302, headers: {"Location" => "/destination"})
+            destination = stub_request(head.split.first.downcase.to_sym, "#{@sess.base_url}/destination").with(body: body)
+            @sess.post_file("/source", path)
+            expect(destination).to have_been_requested.once
+          end
+        end
+
+        # Older Patron releases parse a host with a port as an opaque URI
+        # and reject it before the request reaches the adapter.
+        bases = ["app.test"]
+        bases << "localhost:3000" if Patron::Session.public_method_defined?(:stream)
+        bases.each do |base|
+          it "follows a relative Location with a fragment from #{base}" do
+            @sess.base_url = base
+            stub_request(:get, "#{base}/old").to_return(status: 302, headers: {"Location" => "/docs#install"})
+            stub_request(:get, "#{base}/docs").to_return(body: "docs")
+            expect(@sess.get("/old").body).to eq("docs")
+          end
+        end
+
+        it "accepts an uppercase scheme in Location" do
+          stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => "HTTP://example.org/new"})
+          stub_request(:get, "http://example.org/new").to_return(body: "new")
+          expect(@sess.get("/old").body).to eq("new")
+        end
+
+        it "names the redirect that led to a missing stub" do
+          stub_request(:get, "#{@sess.base_url}/c").to_return(status: 303, headers: {"Location" => "/missing"})
+          WebMock.disable_net_connect! do
+            expect { @sess.get("/a") }.to raise_error(WebMock::NetConnectNotAllowedError,
+              /Patron followed a 303 redirect from http:\/\/www\.example\.com\/c to http:\/\/www\.example\.com\/missing\./)
+            expect { @sess.get("/missing") }.to raise_error(WebMock::NetConnectNotAllowedError) { |e|
+              expect(e.message).not_to include("Patron followed")
+            }
+          end
+        end
+
+        it "returns a real response when the last permitted redirect reaches its destination" do
+          @sess.max_redirects = 1
+          capture_requests do |port|
+            stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => "http://127.0.0.1:#{port}/new"})
+            response = @sess.get("/old")
+            expect(response.status).to eq(200)
+            expect(response.redirect_count).to eq(1)
+          end
+        end
+
+        [:get, :get_file, :get_stream].each do |method|
+          next unless Patron::Session.public_method_defined?(method)
+          it "enforces the redirect limit when #{method} reaches a real server after the last allowed hop" do
+            @sess.max_redirects = 1
+            reply = "HTTP/1.1 302 Found\r\nlocation: /one-too-many\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            capture_requests(response: reply) do |port|
+              stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => "http://127.0.0.1:#{port}/new"})
+              expect {
+                if method == :get_file
+                  Dir.mktmpdir { |dir| @sess.get_file("/old", File.join(dir, "download")) }
+                else
+                  @sess.public_send(method, "/old") { raise "unexpected stream" }
+                end
+              }.to raise_error(Patron::TooManyRedirects)
+            end
+          end
         end
       end
 

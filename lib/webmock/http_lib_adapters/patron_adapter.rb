@@ -20,6 +20,12 @@ if defined?(::Patron::Session)
         PATRON_RESPONSE_TAKES_KEYWORDS =
           ::Patron::Response.instance_method(:initialize).parameters.include?([:keyreq, :url])
 
+        # Patron 1.2 sets CURLOPT_POSTREDIR for non-POST requests and uses
+        # CURLFOLLOW_OBEYCODE when its libcurl headers provide it.
+        KEEPS_NON_POST_BODY_ON_301_302 = Gem::Version.new(::Patron::VERSION) >= Gem::Version.new("1.2")
+        USES_CURLFOLLOW_OBEYCODE = KEEPS_NON_POST_BODY_ON_301_302 &&
+          (::Patron.libcurl_version_exact <=> [8, 13, 0]) >= 0
+
         class WebMockPatronSession < ::Patron::Session
           def handle_request(req)
             req, request_signature, webmock_response, redirects = PatronAdapter.follow_redirects(req)
@@ -31,7 +37,7 @@ if defined?(::Patron::Session)
               res
             else
               res = super(req)
-              PatronAdapter.handle_real_response(request_signature, res, redirects)
+              PatronAdapter.handle_real_response(req, request_signature, res, redirects)
               res
             end
           end
@@ -54,7 +60,7 @@ if defined?(::Patron::Session)
                 # Use the resolved request, without rebuilding it from the
                 # session defaults and the original URL.
                 run_stream(req) do |stream|
-                  PatronAdapter.handle_real_response(request_signature, stream, redirects)
+                  PatronAdapter.handle_real_response(req, request_signature, stream, redirects)
                   yield stream
                 end.__send__(:receipt)
               end
@@ -74,7 +80,7 @@ if defined?(::Patron::Session)
                 res
               else
                 res = super(req, path)
-                PatronAdapter.handle_real_response(request_signature, res, redirects)
+                PatronAdapter.handle_real_response(req, request_signature, res, redirects)
                 res
               end
             end
@@ -259,10 +265,11 @@ if defined?(::Patron::Session)
         def self.follow_redirects(req)
           redirects = 0
           limit = req.max_redirects
+          redirect_message = nil
           loop do
-            signature, response, body = register_request(req)
-            location = Array(response&.headers&.[]("Location")).first
-            if limit == 0 || location.to_s.empty? || !(300..399).include?(response.status[0])
+            signature, response, body = register_request(req, redirect_message)
+            location = response && redirect_location(response.status[0], response.headers)
+            if limit == 0 || location.nil?
               return req, signature, response, redirects, body
             end
 
@@ -274,8 +281,12 @@ if defined?(::Patron::Session)
             end
 
             url = Addressable::URI.parse(req.url)
+            url = Addressable::URI.parse("http://#{req.url}") unless url.host
             target = url.join(location)
+            target.scheme = target.scheme.downcase
+            target.fragment = nil
             raise ::Patron::Error, "Unsupported redirect protocol" unless %w[http https].include?(target.scheme)
+            redirect_message = "Patron followed a #{response.status[0]} redirect from #{url} to #{target}."
             req = req.dup
             req.url = target.to_s
             if target.origin != url.origin
@@ -284,21 +295,46 @@ if defined?(::Patron::Session)
                 %w[authorization cookie host].include?(key.to_s.downcase)
               end
             end
-            if [301, 302, 303].include?(response.status[0]) && req.action == :post
-              req.action = :get
-              req.upload_data = req.file_name = nil
-              req.headers = req.headers.reject do |key, _|
-                %w[content-length transfer-encoding].include?(key.to_s.downcase)
-              end
-            end
+            apply_redirect_method(req, response.status[0])
             redirects += 1
             req.max_redirects = limit - redirects if limit > 0
           end
         end
 
+        def self.redirect_location(status, headers)
+          return unless (300..399).cover?(status) && headers
+          # Older Patron versions expose real headers in a case-sensitive Hash.
+          field = headers.find { |name, _| name.casecmp?("Location") }
+          location = Array(field.last).first if field
+          location unless location.to_s.empty?
+        end
+
+        def self.apply_redirect_method(req, status)
+          return unless [301, 302, 303].include?(status)
+          return if req.action == :head
+          return if req.action == :get && !req.upload_data
+          return unless req.upload_data || req.file_name || req.multipart
+
+          # Patron 1.2 keeps non-POST bodies on 301/302. libcurl also resends
+          # file and IO uploads on these statuses, even for POST.
+          if status != 303
+            return if req.action != :post && KEEPS_NON_POST_BODY_ON_301_302
+            io_upload = OriginalPatronSession.public_method_defined?(:stream) && req.upload_data.respond_to?(:read)
+            return if !req.multipart && (req.file_name || req.upload_data.respond_to?(:to_path) || io_upload)
+          end
+
+          # Before Patron used CURLFOLLOW_OBEYCODE, libcurl kept the custom
+          # method name even when it discarded the body.
+          req.action = :get if USES_CURLFOLLOW_OBEYCODE
+          req.file_name = nil
+          req.multipart = false
+          req.upload_data = [:post, :put, :patch].include?(req.action) ? "" : nil
+          req.headers = req.headers.reject { |key, _| %w[content-length transfer-encoding].include?(key.to_s.downcase) }
+        end
+
         # Records the request and returns its signature with the stubbed
         # response, which is nil when a real request is allowed
-        def self.register_request(req)
+        def self.register_request(req, redirect_message)
           recorded = build_request_signature(req)
           request_signature = recorded
           if recorded.body && !req.file_name && req.upload_data && !req.upload_data.equal?(recorded.body)
@@ -308,7 +344,7 @@ if defined?(::Patron::Session)
           webmock_response = WebMock::StubRegistry.instance.response_for_request(
             request_signature, record: recorded)
           if webmock_response.nil? && !WebMock.net_connect_allowed_for_request?(request_signature)
-            raise WebMock::NetConnectNotAllowedError.new(request_signature)
+            raise WebMock::NetConnectNotAllowedError.new(request_signature, redirect_message)
           end
 
           [request_signature, webmock_response, recorded.body]
@@ -319,7 +355,12 @@ if defined?(::Patron::Session)
             {lib: :patron}, request_signature, webmock_response)
         end
 
-        def self.handle_real_response(request_signature, patron_response, redirects)
+        def self.handle_real_response(req, request_signature, patron_response, redirects)
+          # A zero limit tells Patron to return a redirect without following
+          # it. When stubbed hops used up the budget, that redirect is an error.
+          if redirects > 0 && req.max_redirects == 0 && redirect_location(patron_response.status, patron_response.headers)
+            raise ::Patron::TooManyRedirects, "Maximum (#{redirects}) redirects followed"
+          end
           # Patron only counts the hops after the last stub. A stream's
           # receipt also reads this counter when the block finishes.
           if redirects > 0

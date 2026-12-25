@@ -4,6 +4,14 @@
 
 ## Fixes that can fail a spec
 
+* Follow stubbed redirects in Patron (#1071, #1157)
+
+    If your code calls `session.get("/old")` and your stub returns a 302 with `Location: /new`, Patron now requests `/new`. Previously WebMock returned the 302 immediately. Stub `/new` as well if your test checks the final response. To check the 302 itself, set `session.max_redirects = 0`.
+
+    The redirected request appears in request history. If a target is missing from your VCR cassette, replay can fail or make a real request, depending on your record mode.
+
+    Thanks to [babyakd](https://github.com/babyakd) for the fix.
+
 * Match requests without a query string when a stub uses `hash_excluding` (#1165)
 
     `with(query: hash_excluding(status: "paid"))` now matches `/orders` as well as `/orders?status=open`. Previously it skipped `/orders`. If you declared this stub after another stub for `/orders`, it can now supply the response. Assertions using the same matcher also count requests without a query string.
