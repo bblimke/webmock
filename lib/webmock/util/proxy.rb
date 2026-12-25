@@ -30,7 +30,7 @@ module WebMock
         end
       end
 
-      def self.parse(value, default_scheme: 'http', default_port: nil)
+      def self.parse(value, default_scheme: 'http')
         return if value.nil? || value == ''
         return fields(value) if Hash === value
 
@@ -41,7 +41,8 @@ module WebMock
         scheme, userinfo, host, port = ::URI::RFC3986_PARSER.split(url)
         return {} unless host
         user, password = userinfo.split(':', 2) if userinfo
-        fields({scheme: scheme, host: host, port: port || default_port || ::URI.scheme_list[scheme.upcase]&.default_port,
+        port ||= block_given? ? yield(scheme) : ::URI.scheme_list[scheme.upcase]&.default_port
+        fields({scheme: scheme, host: host, port: port,
                 username: user && ::URI::DEFAULT_PARSER.unescape(user),
                 password: password && ::URI::DEFAULT_PARSER.unescape(password)}.compact)
       rescue ::URI::Error, ArgumentError, EncodingError
@@ -51,7 +52,9 @@ module WebMock
       end
 
       def self.curl(url, port = nil, type = nil, credentials = nil)
-        proxy = parse(url, default_scheme: CURL_SCHEMES.fetch(type, type || 'http'), default_port: port || 1080)
+        proxy = parse(url, default_scheme: CURL_SCHEMES.fetch(type, type || 'http')) do |scheme|
+          port || (scheme.casecmp?('https') ? 443 : 1080)
+        end
         if proxy && credentials
           user, password = credentials.to_s.split(':', 2)
           proxy.merge!("username" => user, "password" => password)

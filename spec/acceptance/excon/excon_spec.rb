@@ -223,6 +223,14 @@ describe "Excon" do
       }.to raise_error(WebMock::NetConnectNotAllowedError)
     end
 
+    it "records a proxy set through Excon's socks5_proxy option", if: Excon::VALID_CONNECTION_KEYS.include?(:socks5_proxy) do
+      url = "http://api.example.test/"
+      stub_request(:get, url).with(proxy: "socks5://proxy.test:1080").to_return(body: "proxied")
+      stub_request(:get, url).with(proxy: nil).to_return(body: "direct")
+
+      expect(Excon.new(url, socks5_proxy: "proxy.test").get.body).to eq("proxied")
+    end
+
     it "ignores an environment proxy and retains the explicitly configured endpoint" do
       previous = ENV["http_proxy"]
       ENV["http_proxy"] = "http://environment.test:3128"

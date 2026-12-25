@@ -483,6 +483,12 @@ unless RUBY_PLATFORM =~ /java/
         expect(Typhoeus.get(url, proxy: "http://[invalid").body).to eq("ordinary")
       end
 
+      it "uses port 443 for an HTTPS proxy with no explicit port" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).with(proxy: {scheme: "https", host: "proxy.test", port: 443}).to_return(body: "proxied")
+        expect(Typhoeus.get(url, proxy: "https://proxy.test").body).to eq("proxied")
+      end
+
       it "matches a scheme-less proxy address" do
         url = "http://www.example.com/"
         stub_request(:get, url).with(proxy: "http://10.0.0.1:3128")

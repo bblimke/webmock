@@ -111,12 +111,16 @@ if defined?(Excon)
           params.delete(:user)
           params.delete(:password)
           params.delete(:proxy)
-          explicit_proxy = params.dig(:__construction_args, :proxy)
+          proxy = if (explicit_proxy = params.dig(:__construction_args, :proxy))
+            WebMock::Util::Proxy.parse(explicit_proxy)
+          elsif params[:socks5_proxy]
+            WebMock::Util::Proxy.parse(params[:socks5_proxy], default_scheme: "socks5") { 1080 }
+          end
           method  = (params.delete(:method) || :get).to_s.downcase.to_sym
           params[:query] = to_query(params[:query]) if params[:query].is_a?(Hash)
           uri = Addressable::URI.new(params).to_s
           WebMock::RequestSignature.new method, uri, body: body_from(params), headers: params[:headers]&.transform_keys(&:to_s),
-            proxy: WebMock::Util::Proxy.parse(explicit_proxy)
+            proxy: proxy
         end
 
         def self.body_from(params)
