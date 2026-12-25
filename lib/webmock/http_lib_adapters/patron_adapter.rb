@@ -26,6 +26,9 @@ if defined?(::Patron::Session)
         USES_CURLFOLLOW_OBEYCODE = KEEPS_NON_POST_BODY_ON_301_302 &&
           (::Patron.libcurl_version_exact <=> [8, 13, 0]) >= 0
 
+        # Patron 1.1 added streaming uploads and Session#stream together.
+        STREAMS_IO_UPLOADS = OriginalPatronSession.public_method_defined?(:stream)
+
         class WebMockPatronSession < ::Patron::Session
           def handle_request(req)
             req, request_signature, webmock_response, redirects = PatronAdapter.follow_redirects(req)
@@ -206,8 +209,7 @@ if defined?(::Patron::Session)
               else
                 File.binread(path)
               end
-            elsif data.respond_to?(:read) && OriginalPatronSession.public_method_defined?(:stream)
-              # Patron 1.1 added streaming uploads and Session#stream together.
+            elsif data.respond_to?(:read) && STREAMS_IO_UPLOADS
               request_body = WebMock::Util::UploadBody.read(data, req.headers)
             elsif data
               # A multipart post keeps its form fields as a Hash. The copy
@@ -339,14 +341,14 @@ if defined?(::Patron::Session)
         def self.apply_redirect_method(req, status)
           return unless [301, 302, 303].include?(status)
           return if req.action == :head
-          return if req.action == :get && !req.upload_data
-          return unless req.upload_data || req.file_name || req.multipart
+          # The file_name of a GET is the download path, not an upload
+          return unless req.upload_data || (req.action != :get && (req.file_name || req.multipart))
 
           # Patron 1.2 keeps non-POST bodies on 301/302. libcurl also resends
           # file and IO uploads on these statuses, even for POST.
           if status != 303
             return if req.action != :post && KEEPS_NON_POST_BODY_ON_301_302
-            io_upload = OriginalPatronSession.public_method_defined?(:stream) && req.upload_data.respond_to?(:read)
+            io_upload = STREAMS_IO_UPLOADS && req.upload_data.respond_to?(:read)
             return if !req.multipart && (req.file_name || req.upload_data.respond_to?(:to_path) || io_upload)
           end
 
@@ -383,14 +385,14 @@ if defined?(::Patron::Session)
         end
 
         def self.handle_real_response(req, request_signature, patron_response, redirects)
-          # A zero limit tells Patron to return a redirect without following
-          # it. When stubbed hops used up the budget, that redirect is an error.
-          if redirects > 0 && req.max_redirects == 0 && redirect_location(patron_response.status, patron_response.headers)
-            raise ::Patron::TooManyRedirects, "Maximum (#{redirects}) redirects followed"
-          end
-          # Patron only counts the hops after the last stub. A stream's
-          # receipt also reads this counter when the block finishes.
           if redirects > 0
+            # A zero limit tells Patron to return a redirect without following
+            # it. When stubbed hops used up the budget, that redirect is an error.
+            if req.max_redirects == 0 && redirect_location(patron_response.status, patron_response.headers)
+              raise ::Patron::TooManyRedirects, "Maximum (#{redirects}) redirects followed"
+            end
+            # Patron only counts the hops after the last stub. A stream's
+            # receipt also reads this counter when the block finishes.
             patron_response.instance_variable_set(:@redirect_count, patron_response.redirect_count + redirects)
           end
           return unless WebMock::CallbackRegistry.any_callbacks?
