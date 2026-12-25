@@ -151,6 +151,23 @@ stub_request(:post, "http://www.example.com/").
       expect(snippet(stub)).to eq(%(stub_request(:get, /example/).\n  with(\n    query: :any)))
     end
 
+    it "writes repeated keys as a query string on a regexp stub" do
+      stub = WebMock::RequestStub.new(:get, /example/).with(query: "a=2&a=1")
+      expect(snippet(stub)).to eq(%(stub_request(:get, /example/).\n  with(\n    query: "a=2&a=1")))
+    end
+
+    it "keeps repeated keys in the URI when another query field has a matcher" do
+      stub = WebMock::RequestStub.new(:get, "www.example.com/?a=2&a=1").
+        with(query: {b: hash_including(c: "x")})
+      source = snippet(stub)
+      expect(source).to include('www.example.com/?a=2&a=1', 'hash_including')
+      copy = eval(source)
+      matching = WebMock::RequestSignature.new(:get, "www.example.com/?a=2&a=1&b[c]=x")
+      missing = WebMock::RequestSignature.new(:get, "www.example.com/?a=1&b[c]=x")
+      expect(copy.request_pattern.matches?(matching)).to be true
+      expect(copy.request_pattern.matches?(missing)).to be false
+    end
+
     it "writes a :flat_array query as a string" do
       WebMock::Config.instance.query_values_notation = :flat_array
       stub = WebMock::RequestStub.new(:get, /example/).with(query: "a=2&a=1")

@@ -197,7 +197,7 @@ if defined?(::HTTPClient)
       uri = WebMock::Util::URI.heuristic_parse(req.header.request_uri.to_s)
       if req.header.request_query
         # HTTPClient sends the query argument after the query in the URI
-        query = WebMock::Util::QueryMapper.values_to_query(req.header.request_query, notation: WebMock::Config.instance.query_values_notation)
+        query = encoded_request_query(req.header.request_query)
         uri.query = [uri.query, query].reject { |part| part.to_s.empty? }.join('&')
       end
       uri.port = req.header.request_uri.port
@@ -216,6 +216,25 @@ if defined?(::HTTPClient)
         headers: headers
       )
     end
+
+    # HTTPClient reads IO-valued parameters while escaping them. Inspect a
+    # snapshot so a real request can still read its query from the same IO.
+    def encoded_request_query(query)
+      if ::HTTP::Message.multiparam_query?(query)
+        query = query.map do |key, value|
+          values = Array.try_convert(value) || [value]
+          [key, values.map { |item| query_value_for_signature(item) }]
+        end
+      else
+        query = query_value_for_signature(query)
+      end
+      ::HTTP::Message.create_query_part_str(query)
+    end
+
+    def query_value_for_signature(value)
+      value.respond_to?(:read) ? WebMock::Util::UploadBody.read(value, {}) : value
+    end
+    private :encoded_request_query, :query_value_for_signature
 
     protected
 

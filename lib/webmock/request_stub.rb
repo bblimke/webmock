@@ -136,7 +136,7 @@ module WebMock
         body = signature.body
         if signature.url_encoded? && BodyPattern.form_parseable?(body)
           begin
-            body = WebMock::Util::QueryMapper.query_to_values(body, notation: Config.instance.query_values_notation)
+            body = WebMock::Util::QueryMapper.query_to_values(body, notation: Config.instance.query_values_notation, preserve_repeated: false)
           rescue ArgumentError
             # Some notations, such as :flat, reject a repeated key, so the
             # stub shows the body as it is.

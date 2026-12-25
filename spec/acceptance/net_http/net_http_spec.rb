@@ -11,6 +11,21 @@ describe "Net:HTTP" do
 
   let(:port) { WebMockServer.instance.port }
 
+  it "requires every repeated query value on a POST with a form body" do
+    url = "http://www.example.com/messages"
+    query = "header=From&header=Reply-To"
+    form = {"bodykey" => "bodyval"}
+    stub = stub_request(:post, url).with(query: query, body: form).
+      to_return { |request| {body: request.uri.query} }
+
+    expect(Net::HTTP.post_form(URI("#{url}?#{query}"), form).body).to eq(query)
+    expect {
+      Net::HTTP.post_form(URI("#{url}?header=Reply-To"), form)
+    }.to raise_error(WebMock::NetConnectNotAllowedError)
+    expect(stub).to have_been_requested.once
+    expect(a_request(:post, "#{url}?#{query}")).to have_been_made.once
+  end
+
   it "distinguishes underscores from hyphens in request and response headers" do
     url = "http://www.example.com/"
     stub_request(:get, url).with(headers: hash_including("X-Api_Key" => "one", "X-Api-Key" => "two")).

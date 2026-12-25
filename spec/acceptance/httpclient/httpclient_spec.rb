@@ -267,6 +267,13 @@ describe "HTTPClient", if: !(RUBY_PLATFORM =~ /java/) do
       expect(a_request(:get, "www.example.com/?b=2")).to have_been_made.once
     end
 
+    it "appends each array value as a bare key, in the order HTTPClient sends" do
+      HTTPClient.new.get("http://www.example.com/?a=first", {"a" => %w[last middle]})
+
+      expect(a_request(:get, "www.example.com/?a=first&a=last&a=middle")).to have_been_made.once
+      expect(a_request(:get, "www.example.com/?a[]=first&a[]=last&a[]=middle")).not_to have_been_made
+    end
+
     it "keeps the URI query and adds the query argument" do
       HTTPClient.new.get("http://www.example.com/?a=1", {"b" => "2"})
 

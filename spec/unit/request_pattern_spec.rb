@@ -887,6 +887,23 @@ describe WebMock::RequestPattern do
           }.to raise_error(ArgumentError, /query: :any can't be combined with a query in the URI/)
         end
 
+        it "matches the order and count of repeated bare keys independently of other keys" do
+          pattern = WebMock::RequestPattern.new(:get, /example/, query: "a=2&b=x&a=1&a=1")
+          signature = ->(query) { WebMock::RequestSignature.new(:get, "www.example.com/?#{query}") }
+
+          expect(pattern).to match(signature.call("a=2&a=1&a=1&b=x"))
+          expect(pattern).not_to match(signature.call("a=1&a=1&a=2&b=x"))
+          expect(pattern).not_to match(signature.call("a=2&a=1&b=x"))
+          expect(pattern).not_to match(signature.call("a[]=2&a[]=1&a[]=1&b=x"))
+        end
+
+        it "matches unrelated fields in a query with repeated keys" do
+          request = WebMock::RequestSignature.new(:get, "www.example.com/?a=1&a=2&b=3")
+          expect(WebMock::RequestPattern.new(:get, /example/, query: hash_including(b: "3"))).to match(request)
+          expect(WebMock::RequestPattern.new(:get, /example/, query: hash_including(a: "2"))).not_to match(request)
+          expect(WebMock::RequestPattern.new(:get, "www.example.com", query: {a: ["1", "2"], b: "3"})).not_to match(request)
+        end
+
         context "when using query values notation as flat array" do
           before :all do
             WebMock::Config.instance.query_values_notation = :flat_array
@@ -1142,6 +1159,11 @@ describe WebMock::RequestPattern do
           it "should match when hash matches body in different order of params" do
             expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: body_hash)).
               to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'a=1&c[d][]=e&b=five&c[d][]=f'))
+          end
+
+          it "uses the last value of a repeated bare field in a form body" do
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: {b: "new"})).
+              to match(WebMock::RequestSignature.new(:post, "www.example.com", body: "b=old&b=new"))
           end
 
           it "should not match when hash doesn't match url encoded body" do

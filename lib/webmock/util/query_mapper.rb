@@ -2,6 +2,9 @@
 
 module WebMock::Util
   class QueryMapper
+    # A Ruby Array already means bracketed parameters (a[]=1&a[]=2).
+    RepeatedValues = Struct.new(:values)
+
     class << self
       #This class is based on Addressable::URI pre 2.3.0
 
@@ -57,6 +60,9 @@ module WebMock::Util
 
         query_hash = collect_query_hash(query_array, empty_accumulator, options)
 
+        if options[:notation] == :subscript && options.fetch(:preserve_repeated, true) && query_array.size > 1
+          preserve_repeated_keys(query_hash, query_array)
+        end
         normalize_query_hash(query_hash, empty_accumulator, options)
       end
 
@@ -72,21 +78,26 @@ module WebMock::Util
       end
 
       def collect_query_parts(query)
-        query_parts = query.split('&').map do |pair|
-          pair.split('=', 2) if pair && !pair.empty?
+        query.split('&').reject(&:empty?).map do |pair|
+          key, value = pair.split('=', 2)
+          key = Addressable::URI.unencode_component(key)
+          key = key.b unless key.valid_encoding?
+          value = Addressable::URI.unencode_component(value.tr('+', ' ')) unless value.nil?
+          [key, value]
         end
-        query_parts.compact
+      end
+
+      def preserve_repeated_keys(query_hash, pairs)
+        # Leave bracketed and mixed forms to the existing subscript parser.
+        pairs.group_by { |key, _| key[/\A[^\[\]]*/] }.each do |name, entries|
+          if entries.size > 1 && entries.all? { |key, _| key == name }
+            query_hash[name] = RepeatedValues.new(entries.map(&:last))
+          end
+        end
       end
 
       def collect_query_hash(query_array, empty_accumulator, options)
-        query_array.compact.inject(empty_accumulator.dup) do |accumulator, (key, value)|
-          value = if value.nil?
-                    nil
-                  else
-                    ::Addressable::URI.unencode_component(value.tr('+', ' '))
-                  end
-          key = Addressable::URI.unencode_component(key)
-          key = key.b unless key.valid_encoding?
+        query_array.inject(empty_accumulator.dup) do |accumulator, (key, value)|
           self.__send__("fill_accumulator_for_#{options[:notation]}", accumulator, key, value)
           accumulator
         end
@@ -266,6 +277,8 @@ module WebMock::Util
       def to_query(parent, value, options = {})
         options[:notation] ||= :subscript
         case value
+        when RepeatedValues
+          value.values.map { |item| to_query(parent, item, options) }.join('&')
         when ::Hash
           value = value.map do |key, val|
             [

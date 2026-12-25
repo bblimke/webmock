@@ -1,5 +1,17 @@
 # Changelog
 
+# Unreleased
+
+## Fixes that can fail a spec
+
+* Require every value when matching repeated query keys (#490)
+
+    A stub for `?sort=country&sort=name` now requires both values in that order. Previously it also matched a request for just `?sort=name`. Use the URL or `with(query: "sort=country&sort=name")` to match repeated keys. Request history and failure messages show both values.
+
+    If VCR matches on the URI, re-record cassettes for requests with repeated bare keys. Older recordings kept only the last value under the default notation. With `:new_episodes`, a mismatch can send a real request and add a recording.
+
+    Thanks to [alexandergitter](https://github.com/alexandergitter) for the report.
+
 # 6.0.0
 
 ## Fixes that can fail a spec

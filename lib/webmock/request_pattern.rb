@@ -240,7 +240,10 @@ module WebMock
 
     def to_s
       str = pattern_inspect
-      str += " with query params #{@query_params.inspect}" if @query_params
+      if @query_params
+        description = Hash === @query_params ? query_snippet : @query_params.inspect
+        str += " with query params #{description}"
+      end
       str
     end
 
@@ -251,21 +254,33 @@ module WebMock
 
     # Ruby source for the query option of with, for snippets, or nil.
     def query_snippet
-      case @query_params
+      params = query_params_for_snippet
+      case params
       when nil then nil
       when WebMock::Matchers::AnyArgMatcher then ":any"
       # Pairs of the :flat_array notation, which a query string describes
-      when Array then WebMock::Util::QueryMapper.values_to_query(@query_params, notation: :flat_array).inspect
-      else @query_params.inspect
+      when Array then WebMock::Util::QueryMapper.values_to_query(params, notation: :flat_array).inspect
+      when Hash
+        if params.any? { |_, v| WebMock::Util::QueryMapper::RepeatedValues === v }
+          WebMock::Util::QueryMapper.values_to_query(params).inspect
+        else
+          params.inspect
+        end
+      else params.inspect
       end
     end
 
     private
 
+    def query_params_for_snippet
+      @query_params
+    end
+
     def literal_query?(value)
       case value
       when Hash then value.values.all? { |item| literal_query?(item) }
       when Array then value.all? { |item| literal_query?(item) }
+      when WebMock::Util::QueryMapper::RepeatedValues then true
       when WebMock::Matchers::HashArgumentMatcher
         (value.instance_of?(WebMock::Matchers::HashIncludingMatcher) ||
           value.instance_of?(WebMock::Matchers::HashExcludingMatcher)) && literal_query?(value.expected)
@@ -456,8 +471,23 @@ module WebMock
       end
     end
 
+    def query_params_for_snippet
+      return @query_params unless Hash === @query_params
+      @query_params.reject { |_, v| WebMock::Util::QueryMapper::RepeatedValues === v }
+    end
+
     def pattern_inspect
-      WebMock::Util::URI.strip_default_port_from_uri_string(@pattern.to_s)
+      uri = @pattern
+      # In a stub combining a literal URI and a query matcher, keep repeated
+      # keys in the URI. A Ruby Hash cannot describe them in the snippet.
+      if Hash === @query_params
+        repeated = @query_params.select { |_, v| WebMock::Util::QueryMapper::RepeatedValues === v }
+        unless repeated.empty?
+          uri = uri.dup
+          uri.query = WebMock::Util::QueryMapper.values_to_query(repeated)
+        end
+      end
+      WebMock::Util::URI.strip_default_port_from_uri_string(uri.to_s)
     end
   end
 
@@ -569,7 +599,7 @@ module WebMock
         # A body that isn't valid UTF-8, such as an uploaded file, can't be
         # a URL encoded form, so it doesn't match a hash.
         return unless self.class.form_parseable?(body)
-        WebMock::Util::QueryMapper.query_to_values(body, notation: Config.instance.query_values_notation)
+        WebMock::Util::QueryMapper.query_to_values(body, notation: Config.instance.query_values_notation, preserve_repeated: false)
       end
     rescue WebMock::Util::Parsers::ParseError
       nil
