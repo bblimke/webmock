@@ -152,6 +152,7 @@ module WebMock
     def self.matches_except_body?(request_pattern, request_signature)
       request_pattern.method_pattern.matches?(request_signature.method) &&
         request_pattern.uri_pattern.matches?(request_signature.uri) &&
+        request_pattern.matches_proxy_for_diagnostics?(request_signature) &&
         (request_pattern.headers_pattern.nil? || request_pattern.headers_pattern.matches?(request_signature.headers))
     end
 

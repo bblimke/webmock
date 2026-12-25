@@ -79,7 +79,12 @@ module WebMock
     end
 
     def matches_endpoint_for_diff?(signature)
-      !proxy_pattern && method_pattern.matches?(signature.method) && uri_pattern.matches_for_body_diff?(signature.uri)
+      method_pattern.matches?(signature.method) && uri_pattern.matches_for_body_diff?(signature.uri) &&
+        matches_proxy_for_diagnostics?(signature)
+    end
+
+    def matches_proxy_for_diagnostics?(signature)
+      !proxy_pattern || proxy_pattern.matches_for_diagnostics?(signature)
     end
 
     def initialize(method, uri, options = {})
@@ -832,6 +837,15 @@ module WebMock
       when Regexp, nil then nil
       else raise ArgumentError, "Expected proxy to be a URL, a Hash, a Regexp or nil"
       end
+    end
+
+    def matches_for_diagnostics?(request)
+      return false if request.proxy_unsupported_by
+      # A hash field can be an arbitrary matcher. Reporting a failure must
+      # not run its comparison a second time.
+      return false if @fields && !@fields.values.all? { |v| v.instance_of?(String) || v.instance_of?(Integer) || NilClass === v }
+      return false if Regexp === @pattern && !@pattern.instance_of?(Regexp)
+      matches?(request)
     end
 
     def matches?(request)

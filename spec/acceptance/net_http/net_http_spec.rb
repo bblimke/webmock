@@ -1311,6 +1311,28 @@ describe "Net:HTTP" do
       }.to raise_error(WebMock::NetConnectNotAllowedError, /proxy.example.com/)
     end
 
+    it "shows a body diff for a stub with the same proxy" do
+      url = "http://example.test/"
+      stub_request(:post, url).with(proxy: "proxy.test:3128", body: {total: 10})
+      client = Net::HTTP.new("example.test", 80, "proxy.test", 3128)
+      expect { client.post("/", '{"total":12}', "Content-Type" => "application/json") }.
+        to raise_error(WebMock::NetConnectNotAllowedError, /total: expected 10, got 12/)
+    end
+
+    it "skips JSON formatting hints for a different proxy or a custom proxy matcher" do
+      url = "http://example.test/"
+      matcher = Object.new
+      expect(matcher).not_to receive(:===)
+      [matcher, "other.test"].each do |host|
+        stub_request(:post, url).with(proxy: {host: host}, body: '{"total":10}')
+      end
+      client = Net::HTTP.new("example.test", 80, "proxy.test", 3128)
+      expect { client.post("/", '{ "total": 10 }', "Content-Type" => "application/json") }.
+        to raise_error(WebMock::NetConnectNotAllowedError) { |error|
+          expect(error.message).not_to include(WebMock::JsonBodyHint::STUB_HINT)
+        }
+    end
+
     it "counts each explicit proxy separately for the same URL" do
       url = "http://example.test/"
       stub_request(:get, url)
