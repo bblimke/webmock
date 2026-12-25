@@ -110,15 +110,31 @@ if defined?(Excon)
           params = params.dup
           params.delete(:user)
           params.delete(:password)
-          proxy = params[:__webmock_explicit_proxy]
-          if !proxy && params[:socks5_proxy]
-            proxy = WebMock::Util::Proxy.parse(params[:socks5_proxy], default_scheme: "socks5") { 1080 }
-          end
           method  = (params.delete(:method) || :get).to_s.downcase.to_sym
           params[:query] = to_query(params[:query]) if params[:query].is_a?(Hash)
           uri = Addressable::URI.new(params).to_s
           WebMock::RequestSignature.new method, uri, body: body_from(params), headers: params[:headers]&.transform_keys(&:to_s),
-            proxy: proxy
+            proxy: explicit_proxy(params)
+        end
+
+        def self.explicit_proxy(params)
+          proxy = params[:__webmock_explicit_proxy]
+          # Excon chooses a Unix socket first, then SOCKS, then the HTTP proxy.
+          return proxy if !params[:socks5_proxy] || params[:scheme] == "unix" || proxy&.dig("scheme") == "unix"
+
+          address = params[:socks5_proxy].to_s.delete_prefix("socks5://")
+          if address.include?("@")
+            # Excon treats SOCKS credentials as literal text, including percent signs.
+            credentials, address = address.split("@", 2)
+            username, password = credentials.split(":", 2)
+          end
+          socks = WebMock::Util::Proxy.parse(address, default_scheme: "socks5") { 1080 }
+          return {} unless socks && socks["host"]
+          socks["username"] = username if username
+          socks["password"] = password if password
+          socks
+        rescue EncodingError, ArgumentError
+          {}
         end
 
         def self.body_from(params)

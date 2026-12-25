@@ -6,9 +6,9 @@ module WebMock
   module Util
     module Proxy
       # libcurl's CURLOPT_PROXYTYPE values.
-      CURL_SCHEMES = {0 => 'http', 1 => 'http', 2 => 'https', 4 => 'socks4',
+      CURL_SCHEMES = {0 => 'http', 1 => 'http', 2 => 'https', 3 => 'https', 4 => 'socks4',
                       5 => 'socks5', 6 => 'socks4a', 7 => 'socks5h',
-                      http_1_0: 'http', socks5_hostname: 'socks5h'}.freeze
+                      http_1_0: 'http', https2: 'https', socks5_hostname: 'socks5h'}.freeze
 
       FIELDS = %w[host port scheme username password].freeze
 
@@ -39,6 +39,8 @@ module WebMock
         # Split the URL to preserve an omitted port. URI::HTTP would fill it in
         # before the caller can apply its own default (1080 for libcurl).
         scheme, userinfo, host, port = ::URI::RFC3986_PARSER.split(url)
+        return {} unless scheme
+        return {"scheme" => "unix"} if scheme.casecmp?("unix") && host.to_s.empty?
         return {} if host.to_s.empty?
         user, password = userinfo.split(':', 2) if userinfo
         port ||= yield(scheme) if block_given?

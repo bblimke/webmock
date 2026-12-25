@@ -214,6 +214,28 @@ describe "Excon" do
       expect(Excon.new(url, socks5_proxy: "proxy.test").get.body).to eq("proxied")
     end
 
+    context "with a SOCKS proxy", if: Excon::VALID_CONNECTION_KEYS.include?(:socks5_proxy) do
+      let(:url) { "http://api.example.test/" }
+      let(:http_proxy) { "http://http-proxy.test:3128" }
+
+      it "selects SOCKS when both an HTTP proxy and a SOCKS proxy are configured" do
+        stub_request(:get, url).with(proxy: "socks5://socks.test:1080").to_return(body: "socks")
+        stub_request(:get, url).with(proxy: http_proxy).to_return(body: "http")
+        expect(Excon.new(url, proxy: http_proxy, socks5_proxy: "socks.test").get.body).to eq("socks")
+      end
+
+      it "preserves percent signs in SOCKS credentials as Excon sends them" do
+        stub_request(:get, url).with(proxy: {username: "user%40", password: "pass%3A%"})
+        Excon.new(url, socks5_proxy: "socks5://user%40:pass%3A%@socks.test").get
+      end
+
+      it "keeps a Unix socket proxy ahead of SOCKS" do
+        stub_request(:get, url).to_return(body: "unix")
+        stub_request(:get, url).with(proxy: "socks5://socks.test").to_return(body: "socks")
+        expect(Excon.new(url, proxy: "unix:///tmp/webmock-proxy.sock", socks5_proxy: "socks.test").get.body).to eq("unix")
+      end
+    end
+
     it "keeps the original explicit proxy across redirects when http_proxy is set" do
       previous = ENV["http_proxy"]
       ENV["http_proxy"] = "http://environment.test:3128"

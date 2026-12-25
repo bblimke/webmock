@@ -515,6 +515,15 @@ unless RUBY_PLATFORM =~ /java/
         expect(Typhoeus.get(url, proxy: "https://proxy.test", proxytype: :socks5).body).to eq("https")
       end
 
+      it "records an HTTP/2 HTTPS proxy as HTTPS on port 443" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).with(proxy: "https://proxy.test:443")
+        [:https2, 3].each do |proxy_type|
+          Typhoeus.get(url, proxy: "proxy.test", proxytype: proxy_type)
+        end
+        assert_requested(:get, url, proxy: "https://proxy.test:443", times: 2)
+      end
+
       it "matches a portless proxy URL while recording curl's effective port" do
         url = "http://www.example.com/"
         stub_request(:get, url).with(proxy: "http://proxy.test")
