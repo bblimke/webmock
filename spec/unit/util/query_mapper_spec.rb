@@ -24,6 +24,11 @@ describe WebMock::Util::QueryMapper do
       expect(fields).to eq({"é" => {"name" => "text", "\xFF".b => "bytes"}})
     end
 
+    it 'treats a repeated name as mixed when it also has a binary subkey' do
+      expect(subject.query_to_values('a[b]=3&a=1&a=2')).to eq({"a" => "2"})
+      expect(subject.query_to_values('%C3%A9[%FF]=3&%C3%A9=1&%C3%A9=2')).to eq({"é" => "2"})
+    end
+
     it 'should parse one nil value queries' do
       # {'a' => nil, 'b' => 'c'}
       query = 'a=&b=c'
