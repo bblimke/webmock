@@ -39,6 +39,36 @@ unless RUBY_PLATFORM =~ /java/
         @sess.patch('/', "abc")
       end
 
+      describe "stubbed redirects" do
+        before do
+          stub_request(:get, "www.example.com/a").to_return(status: 302, headers: {"Location" => "/b"})
+          stub_request(:get, "www.example.com/b").to_return(status: 301, headers: {"Location" => "c"})
+          stub_request(:get, "www.example.com/c").to_return(body: "done")
+        end
+
+        it "returns the final URL and counts each hop" do
+          response = @sess.get("/a")
+          expect(response.url).to eq("http://www.example.com/c")
+          expect(response.redirect_count).to eq(2)
+          expect(response.body).to eq("done")
+          expect(a_request(:get, "www.example.com/b")).to have_been_made.once
+        end
+
+        it "returns the first response when following redirects is disabled" do
+          @sess.max_redirects = 0
+          response = @sess.get("/a")
+          expect(response.status).to eq(302)
+          expect(response.url).to eq("http://www.example.com/a")
+          expect(a_request(:get, "www.example.com/b")).not_to have_been_made
+        end
+
+        it "stops before requesting a URL beyond the redirect limit" do
+          @sess.max_redirects = 1
+          expect { @sess.get("/a") }.to raise_error(Patron::TooManyRedirects)
+          expect(a_request(:get, "www.example.com/c")).not_to have_been_made
+        end
+      end
+
       describe "file requests" do
 
         before(:each) do

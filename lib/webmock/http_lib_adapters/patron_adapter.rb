@@ -22,16 +22,16 @@ if defined?(::Patron::Session)
 
         class WebMockPatronSession < ::Patron::Session
           def handle_request(req)
-            request_signature, webmock_response = PatronAdapter.register_request(req)
+            req, request_signature, webmock_response, redirects = PatronAdapter.follow_redirects(req)
 
             if webmock_response
               PatronAdapter.handle_file_name(req, webmock_response)
-              res = PatronAdapter.build_patron_response(webmock_response, default_response_charset)
+              res = PatronAdapter.build_patron_response(webmock_response, default_response_charset, req.url, redirects)
               PatronAdapter.invoke_callbacks(request_signature, webmock_response)
               res
             else
-              res = super
-              PatronAdapter.invoke_real_request_callbacks(request_signature, res)
+              res = super(req)
+              PatronAdapter.handle_real_response(request_signature, res, redirects)
               res
             end
           end
@@ -43,18 +43,20 @@ if defined?(::Patron::Session)
               return super unless block
 
               req = build_request(action, url, headers, **options)
-              request_signature, webmock_response, recorded_body = PatronAdapter.register_request(req)
+              req, request_signature, webmock_response, redirects, recorded_body = PatronAdapter.follow_redirects(req)
 
               if webmock_response
                 PatronAdapter.stream_stubbed_response(webmock_response, request_signature,
-                  default_response_charset, recorded_body.to_s.bytesize, &block)
+                  default_response_charset, recorded_body.to_s.bytesize, req.url, redirects, &block)
               else
                 # Callbacks run once the head has arrived, so they also run
                 # when the block leaves before the end of the body
-                super(action, url, headers, **options) do |stream|
-                  PatronAdapter.invoke_real_request_callbacks(request_signature, stream)
+                # Use the resolved request, without rebuilding it from the
+                # session defaults and the original URL.
+                run_stream(req) do |stream|
+                  PatronAdapter.handle_real_response(request_signature, stream, redirects)
                   yield stream
-                end
+                end.__send__(:receipt)
               end
             end
 
@@ -62,17 +64,17 @@ if defined?(::Patron::Session)
 
             # Called by #get_file, and by #request for a GET with a file
             def download(req, path)
-              request_signature, webmock_response = PatronAdapter.register_request(req)
+              req, request_signature, webmock_response, redirects = PatronAdapter.follow_redirects(req)
 
               if webmock_response
                 # Like Patron, with the body in the file only
-                res = PatronAdapter.build_patron_response(webmock_response, default_response_charset, with_body: false)
+                res = PatronAdapter.build_patron_response(webmock_response, default_response_charset, req.url, redirects, with_body: false)
                 File.open(path, "wb") { |f| f.write(webmock_response.body) }
                 PatronAdapter.invoke_callbacks(request_signature, webmock_response)
                 res
               else
-                res = super
-                PatronAdapter.invoke_real_request_callbacks(request_signature, res)
+                res = super(req, path)
+                PatronAdapter.handle_real_response(request_signature, res, redirects)
                 res
               end
             end
@@ -225,7 +227,7 @@ if defined?(::Patron::Session)
           request_signature
         end
 
-        def self.build_patron_response(webmock_response, default_response_charset, with_body: true)
+        def self.build_patron_response(webmock_response, default_response_charset, url, redirects, with_body: true)
           raise ::Patron::TimeoutError if webmock_response.should_timeout
           webmock_response.raise_error_if_any
 
@@ -233,22 +235,64 @@ if defined?(::Patron::Session)
 
           if PATRON_RESPONSE_TAKES_KEYWORDS
             ::Patron::Response.new(
-              url: "".dup,
+              url: url.dup,
               status: webmock_response.status[0],
-              redirect_count: 0,
+              redirect_count: redirects,
               header_data: header_data,
               body: with_body ? webmock_response.body.dup : nil,
               default_charset: default_response_charset
             )
           else
             ::Patron::Response.new(
-              "".dup,
+              url.dup,
               webmock_response.status[0],
-              0,
+              redirects,
               header_data,
               webmock_response.body.dup,
               default_response_charset
             )
+          end
+        end
+
+        # Register every hop separately so that the usual stub matching,
+        # request history and network policy also apply to the target.
+        def self.follow_redirects(req)
+          redirects = 0
+          limit = req.max_redirects
+          loop do
+            signature, response, body = register_request(req)
+            location = Array(response&.headers&.[]("Location")).first
+            if limit == 0 || location.to_s.empty? || !(300..399).include?(response.status[0])
+              return req, signature, response, redirects, body
+            end
+
+            raise ::Patron::TimeoutError if response.should_timeout
+            response.raise_error_if_any
+            invoke_callbacks(signature, response)
+            if redirects == limit
+              raise ::Patron::TooManyRedirects, "Maximum (#{limit}) redirects followed"
+            end
+
+            url = Addressable::URI.parse(req.url)
+            target = url.join(location)
+            raise ::Patron::Error, "Unsupported redirect protocol" unless %w[http https].include?(target.scheme)
+            req = req.dup
+            req.url = target.to_s
+            if target.origin != url.origin
+              req.username = req.password = nil
+              req.headers = req.headers.reject do |key, _|
+                %w[authorization cookie host].include?(key.to_s.downcase)
+              end
+            end
+            if [301, 302, 303].include?(response.status[0]) && req.action == :post
+              req.action = :get
+              req.upload_data = req.file_name = nil
+              req.headers = req.headers.reject do |key, _|
+                %w[content-length transfer-encoding].include?(key.to_s.downcase)
+              end
+            end
+            redirects += 1
+            req.max_redirects = limit - redirects if limit > 0
           end
         end
 
@@ -275,7 +319,12 @@ if defined?(::Patron::Session)
             {lib: :patron}, request_signature, webmock_response)
         end
 
-        def self.invoke_real_request_callbacks(request_signature, patron_response)
+        def self.handle_real_response(request_signature, patron_response, redirects)
+          # Patron only counts the hops after the last stub. A stream's
+          # receipt also reads this counter when the block finishes.
+          if redirects > 0
+            patron_response.instance_variable_set(:@redirect_count, patron_response.redirect_count + redirects)
+          end
           return unless WebMock::CallbackRegistry.any_callbacks?
 
           WebMock::CallbackRegistry.invoke_callbacks(
@@ -285,8 +334,8 @@ if defined?(::Patron::Session)
 
         # Callbacks run before the block, so they also run when it leaves
         # before the end of the body
-        def self.stream_stubbed_response(webmock_response, request_signature, default_response_charset, uploaded_bytes)
-          head = build_patron_response(webmock_response, default_response_charset, with_body: false)
+        def self.stream_stubbed_response(webmock_response, request_signature, default_response_charset, uploaded_bytes, url, redirects)
+          head = build_patron_response(webmock_response, default_response_charset, url, redirects, with_body: false)
           invoke_callbacks(request_signature, webmock_response)
           # Kept out of the stream, so the stream has only the methods of
           # Patron::ResponseStream
