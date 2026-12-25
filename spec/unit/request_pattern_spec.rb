@@ -897,6 +897,13 @@ describe WebMock::RequestPattern do
           expect(pattern).not_to match(signature.call("a[]=2&a[]=1&a[]=1&b=x"))
         end
 
+        it "matches UTF-8 and binary parameter names in the same query" do
+          request = WebMock::RequestSignature.new(:get, "www.example.com/?pr%C3%A9nom=Zo%C3%A9&%FF=1")
+          pattern = WebMock::RequestPattern.new(:get, "www.example.com",
+            query: hash_including("prénom" => "Zoé", "\xFF".b => "1"))
+          expect(pattern).to match(request)
+        end
+
         it "matches unrelated fields in a query with repeated keys" do
           request = WebMock::RequestSignature.new(:get, "www.example.com/?a=1&a=2&b=3")
           expect(WebMock::RequestPattern.new(:get, /example/, query: hash_including(b: "3"))).to match(request)
@@ -913,6 +920,11 @@ describe WebMock::RequestPattern do
         context "when using query values notation as flat array" do
           before :all do
             WebMock::Config.instance.query_values_notation = :flat_array
+          end
+
+          it "does not match a hash_excluding pattern when the query is absent" do
+            pattern = WebMock::RequestPattern.new(:get, "www.example.com", query: hash_excluding(a: "b"))
+            expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com"))
           end
 
           it "should not match when repeated query params are not the same as declared as string" do
