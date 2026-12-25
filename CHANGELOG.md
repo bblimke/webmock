@@ -2,6 +2,46 @@
 
 # Unreleased
 
+## Upgrading from 6.0
+
+Scan the questions below, including the VCR section if you use cassettes. If none apply, you should be able to upgrade without changing your tests.
+
+### Does a request or a stub use the same query parameter twice?
+
+Suppose your app requests `?sort=country&sort=name`, but your stub expects only `?sort=name`. With the default settings, that test passed in 6.0 because WebMock kept only the last value. It also passed the other way around: a stub with both values matched a request that sent only the last one.
+
+In 7.0, an exact match requires the same values in the same order. If your app should send both, write `with(query: "sort=country&sort=name")`. If it should send only one, keep the single-value stub and check why the app sent two.
+
+### Do you pass arrays, `nil`, or nested hashes to the `httpclient` gem as query parameters?
+
+For example, HTTPClient can send `{"tag" => ["red", "blue"]}` as `?tag=red&tag=blue`. In 6.0, WebMock recorded that request as `?tag[]=red&tag[]=blue`, so a stub with brackets passed. In 7.0, WebMock records the URL HTTPClient actually sends. Update that stub to `with(query: "tag=red&tag=blue")`. If you pass `nil` or nested hashes, check the query string in the failure message when updating your stub.
+
+### Do you use `hash_excluding` to match a query?
+
+A stub with `with(query: hash_excluding(status: "paid"))` now matches `/orders`. That URL has no `status` at all. In 6.0 WebMock skipped the stub whenever the URL had no query string. If you also have a general stub for `/orders`, the one you declared last now supplies the response.
+
+There is a second case if the request repeats the parameter. For `?status=open&status=paid`, WebMock used to see just `"paid"`, so the stub rejected the request. In 7.0 it compares the full sequence of values. That sequence is different from the single value `"paid"`, so the stub matches. An assertion with the same matcher counts that request too.
+
+### Do you match query or form fields with names such as `prénom`?
+
+In 6.0, a stub looking for `{"prénom" => "Zoé"}` could miss a URL-encoded field even when the name and value looked identical. WebMock now reads a valid UTF-8 field name with the same encoding as the Ruby string in your test. A stub requiring that name and value now matches, and a stub excluding them now rejects the request. If you wrote `"prénom".b` to make the old test pass, change it to `"prénom"`.
+
+### Do you stub redirects in Patron or check `response.url` on a stubbed response?
+
+If your stub for `/old` returned a 302 pointing to `/new`, WebMock 6.0 returned the 302 to your code. In 7.0, Patron follows it when your session allows redirects. If your test expects the final response, stub `/new` too. Without that stub, the test can fail with an unregistered request or contact the real destination if your suite allows network connections.
+
+If the 302 itself is what you want to test, set `session.max_redirects = 0`. Also check any expectation on `response.url`: a stubbed response used to return `""` there. It now returns the URL, even for requests that never redirect.
+
+### Do you build a `WebMock::RequestSignature` to compare with a recorded request?
+
+In 6.0, two signatures could be equal when their method, URL, headers and body matched. In 7.0, WebMock compares proxy information too. If your test only checks which URL your code called, compare `request.uri` directly. If headers or the body matter to that test, include them in the assertion too.
+
+### If you use VCR
+
+By default, VCR uses the request URL to find a recording. For example, if your code sends `?sort=country&sort=name` but the cassette contains only `?sort=name`, re-record that cassette. Also check cassettes for the HTTPClient query changes above.
+
+If Patron follows a redirect, check that the cassette includes the destination too. When a matching recording is missing, replay can fail. With `:new_episodes`, VCR can send a real request and add it to the cassette.
+
 ## New features
 
 * Match requests by the proxy configured on the HTTP client (#753, #1126)
@@ -16,7 +56,7 @@
 
     If your code calls `session.get("/old")` and your stub returns a 302 with `Location: /new`, Patron now requests `/new`. Previously WebMock returned the 302 immediately. Stub `/new` as well if your test checks the final response. To check the 302 itself, set `session.max_redirects = 0`.
 
-    WebMock records each stubbed hop and runs `after_request` callbacks for it. If the destination has no stub and real connections are allowed, Patron sends the request. With VCR, a missing destination can cause replay to fail or make a real request, depending on your record mode.
+    If both URLs are stubbed, WebMock records two requests and runs `after_request` for each one. If `/new` has no stub and real connections are allowed, Patron requests it over the network. With VCR, a cassette that contains only the 302 can fail to replay. In `:new_episodes` mode, VCR can send and record the request to `/new`.
 
     After a 302 from a POST, some versions of Patron and libcurl send another POST with an empty body. Others send a GET. Use the method shown in the error when stubbing the destination.
 
@@ -40,9 +80,9 @@
 
     A stub for `?sort=country&sort=name` now requires both values in that order. Previously it also matched a request for just `?sort=name`. Use the URL or `with(query: "sort=country&sort=name")` to match repeated keys. Request history and failure messages show both values.
 
-    If your stub uses `hash_including(sort: "name")`, it still matches `?sort=name`, but it no longer matches `?sort=country&sort=name`. The reverse applies to `hash_excluding(sort: "name")`. It now accepts the request with both values because it compares the whole parameter.
+    For `?sort=country&sort=name`, WebMock sees both values. A stub using `hash_including(sort: "name")` used to match because WebMock saw only the last value. It now skips that request. A stub using `hash_excluding(sort: "name")` now matches it. Both matchers still behave as before for `?sort=name` alone.
 
-    If VCR matches on the URI, re-record cassettes for requests with repeated bare keys. Older recordings kept only the last value under the default notation. With `:new_episodes`, a mismatch can send a real request and add a recording.
+    If VCR matches requests by URL, check older cassettes for requests like `?sort=country&sort=name`. With WebMock's default settings, the cassette stored only `?sort=name`. Re-record affected cassettes. In `:new_episodes` mode, VCR can send a real request when it cannot find a recording.
 
     Thanks to [alexandergitter](https://github.com/alexandergitter) for the report.
 
