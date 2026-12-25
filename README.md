@@ -399,7 +399,7 @@ stub_request(:get, "www.example.com/messages").
 
 This stub requires both values in that order. A request with only `header=Reply-To`, or with those two values reversed, won't match. If the stub specifies several parameter names, those names can appear in any order. A hash such as `{header: ["From", "Reply-To"]}` describes bracketed parameters (`header[]=From&header[]=Reply-To`).
 
-If you explicitly use `:flat_array` notation, repeated values still match in any order. This setting also affects hash query matchers and form bodies and applies to the whole test suite.
+With `:flat_array` notation, repeated values match in any order. In this mode, a query matcher such as `hash_including(a: "1")` or `hash_excluding(a: "1")` cannot match, even on a URL without a query. Query hashes on regexp or template URIs and hash patterns for URL-encoded form bodies also cannot match. This setting applies to the whole test suite.
 
 ### Stubbing with custom response
 

@@ -19,6 +19,11 @@ describe WebMock::Util::QueryMapper do
       expect(hsh['one']['two']['three']).to eq(%w(four five))
     end
 
+    it 'keeps a UTF-8 parent shared by text and binary keys in dot notation' do
+      fields = subject.query_to_values('%C3%A9.name=text&%C3%A9.%FF=bytes', notation: :dot)
+      expect(fields).to eq({"é" => {"name" => "text", "\xFF".b => "bytes"}})
+    end
+
     it 'should parse one nil value queries' do
       # {'a' => nil, 'b' => 'c'}
       query = 'a=&b=c'

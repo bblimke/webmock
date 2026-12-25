@@ -12,7 +12,7 @@
 
 * Match UTF-8 parameter names in form bodies and query hashes (#1164)
 
-    A stub with `body: {"prénom" => "Zoé"}` now matches a URL-encoded form sent with that field name. The same fix applies to query matchers such as `hash_including("prénom" => "Zoé")`. If your stub used `"prénom".b` as a workaround, remove the `.b`.
+    A stub with `body: {"prénom" => "Zoé"}` now matches a URL-encoded form sent with that field name. For a query containing that field, `hash_including("prénom" => "Zoé")` now matches and `hash_excluding("prénom" => "Zoé")` now rejects the request. If your stub used `"prénom".b` as a workaround, remove the `.b`.
 
     Thanks to [vikashagarwal](https://github.com/vikashagarwal) for the fix.
 

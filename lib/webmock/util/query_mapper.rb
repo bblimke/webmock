@@ -80,16 +80,22 @@ module WebMock::Util
       def collect_query_parts(query)
         query.split('&').reject(&:empty?).map do |pair|
           key, value = pair.split('=', 2)
-          key = Addressable::URI.unencode_component(key)
-          key = key.b unless key.valid_encoding?
+          key = utf8_or_binary(Addressable::URI.unencode_component(key))
           value = Addressable::URI.unencode_component(value.tr('+', ' ')) unless value.nil?
           [key, value]
         end
       end
 
+      # A key with an invalid byte may still contain valid UTF-8 parent or child names.
+      def utf8_or_binary(name)
+        name = name.dup.force_encoding(Encoding::UTF_8) unless name.encoding == Encoding::UTF_8
+        name.valid_encoding? ? name : name.b
+      end
+      private :utf8_or_binary
+
       def preserve_repeated_keys(query_hash, pairs)
         # Leave bracketed and mixed forms to the existing subscript parser.
-        pairs.group_by { |key, _| key[/\A[^\[\]]*/] }.each do |name, entries|
+        pairs.group_by { |key, _| utf8_or_binary(key[/\A[^\[\]]*/]) }.each do |name, entries|
           if entries.size > 1 && entries.all? { |key, _| key == name }
             query_hash[name] = RepeatedValues.new(entries.map(&:last))
           end
@@ -117,6 +123,7 @@ module WebMock::Util
       def fill_accumulator_for_dot(accumulator, key, value)
         array_value = false
         subkeys = key.split(".")
+        subkeys.map! { |part| utf8_or_binary(part) } if key.encoding == Encoding::BINARY
         current_hash = accumulator
         subkeys[0..-2].each do |subkey|
           current_hash[subkey] = {} unless current_hash[subkey]
@@ -136,6 +143,7 @@ module WebMock::Util
       def fill_accumulator_for_subscript(accumulator, key, value)
         current_node = accumulator
         subkeys = key.split(/(?=\[[^\[\]]+)/)
+        subkeys.map! { |part| utf8_or_binary(part) } if key.encoding == Encoding::BINARY
         subkeys[0..-2].each_with_index do |subkey, index|
           node = subkey =~ /\[\]\z/ ? [] : {}
           current_node = array_element_for(current_node, subkeys[index..-1]) if current_node.is_a? Array
@@ -218,7 +226,7 @@ module WebMock::Util
             elsif value.is_a?(Array)
               value.each { |v| object << [key.to_s + '[]', v] }
             elsif value.is_a?(Hash)
-              value.each { |k, v| object << ["#{key.to_s}[#{k}]", v]}
+              value.each { |k, v| object << ["#{key.to_s.b}[#{k.to_s.b}]", v]}
             else
               object << [key.to_s, value]
             end

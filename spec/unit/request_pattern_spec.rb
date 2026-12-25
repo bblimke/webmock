@@ -904,6 +904,16 @@ describe WebMock::RequestPattern do
           expect(pattern).to match(request)
         end
 
+        it "keeps binary and UTF-8 query fields under the same UTF-8 parent" do
+          url = "www.example.com"
+          request = WebMock::RequestSignature.new(:get, "#{url}/?%C3%A9[a]=1&%C3%A9[%FF]=2")
+          fields = {"é" => {"a" => "1", "\xFF".b => "2"}}
+          partial = {"é" => {"a" => "1"}}
+          expect(WebMock::RequestPattern.new(:get, url, query: fields)).to match(request)
+          expect(WebMock::RequestPattern.new(:get, url, query: hash_including(partial))).not_to match(request)
+          expect(WebMock::RequestPattern.new(:get, url, query: hash_excluding(partial))).to match(request)
+        end
+
         it "matches unrelated fields in a query with repeated keys" do
           request = WebMock::RequestSignature.new(:get, "www.example.com/?a=1&a=2&b=3")
           expect(WebMock::RequestPattern.new(:get, /example/, query: hash_including(b: "3"))).to match(request)
@@ -1192,6 +1202,12 @@ describe WebMock::RequestPattern do
           it "should match when a key has non ASCII characters" do
             expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: {"pr\u00e9nom" => "Zo\u00e9"})).
               to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'pr%C3%A9nom=Zo%C3%A9'))
+          end
+
+          it "keeps binary and UTF-8 form fields under the same UTF-8 parent" do
+            fields = {"é" => {"a" => "1", "\xFF".b => "2"}}
+            request = WebMock::RequestSignature.new(:post, "www.example.com", body: "%C3%A9[a]=1&%C3%A9[%FF]=2")
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: fields)).to match(request)
           end
 
           it "should not match when body is not url encoded" do
