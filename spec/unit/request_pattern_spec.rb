@@ -1133,6 +1133,11 @@ describe WebMock::RequestPattern do
               not_to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'c[d][]=f&a=1&c[d][]=e'))
           end
 
+          it "should match when a key has non ASCII characters" do
+            expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: {"pr\u00e9nom" => "Zo\u00e9"})).
+              to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'pr%C3%A9nom=Zo%C3%A9'))
+          end
+
           it "should not match when body is not url encoded" do
             expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: body_hash)).
               not_to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'foo bar'))

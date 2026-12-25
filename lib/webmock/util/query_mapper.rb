@@ -86,7 +86,7 @@ module WebMock::Util
                     ::Addressable::URI.unencode_component(value.tr('+', ' '))
                   end
           key = Addressable::URI.unencode_component(key)
-          key = key.dup.force_encoding(Encoding::ASCII_8BIT) if key.respond_to?(:force_encoding)
+          key = key.b unless key.valid_encoding?
           self.__send__("fill_accumulator_for_#{options[:notation]}", accumulator, key, value)
           accumulator
         end
