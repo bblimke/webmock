@@ -854,6 +854,16 @@ describe WebMock::RequestPattern do
             not_to match(WebMock::RequestSignature.new(:get, "www.example.com"))
         end
 
+        it "should match when a query key has non ASCII characters" do
+          signature = WebMock::RequestSignature.new(:get, "www.example.com/?pr%C3%A9nom=Zo%C3%A9&a=1")
+          params = {"pr\u00e9nom" => "Zo\u00e9"}
+          expect(WebMock::RequestPattern.new(:get, /example/, query: params.merge("a" => "1"))).to match(signature)
+          expect(WebMock::RequestPattern.new(:get, "www.example.com",
+            query: WebMock::Matchers::HashIncludingMatcher.new(params))).to match(signature)
+          expect(WebMock::RequestPattern.new(:get, "www.example.com",
+            query: WebMock::Matchers::HashExcludingMatcher.new(params))).not_to match(signature)
+        end
+
         it "should not match a request to another path when query params are declared as :any" do
           expect(WebMock::RequestPattern.new(:get, "www.example.com/a", query: :any)).
             not_to match(WebMock::RequestSignature.new(:get, "www.example.com/b?x=1"))
