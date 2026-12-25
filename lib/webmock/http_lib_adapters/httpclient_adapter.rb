@@ -220,21 +220,30 @@ if defined?(::HTTPClient)
     # HTTPClient reads IO-valued parameters while escaping them. Inspect a
     # snapshot so a real request can still read its query from the same IO.
     def encoded_request_query(query)
-      if ::HTTP::Message.multiparam_query?(query)
-        query = query.map do |key, value|
-          values = Array.try_convert(value) || [value]
-          [key, values.map { |item| query_value_for_signature(item) }]
-        end
-      else
-        query = query_value_for_signature(query)
+      readers = {}.compare_by_identity
+      unless ::HTTP::Message.multiparam_query?(query)
+        return ::HTTP::Message.create_query_part_str(query_reader(query, readers))
       end
-      ::HTTP::Message.create_query_part_str(query)
+
+      pairs = query.map do |key, value|
+        items = Array.try_convert(value)
+        value = if items
+          items.map { |item| query_reader(item, readers) }
+        else
+          query_reader(value, readers)
+        end
+        [key, value]
+      end
+      # In HTTPClient's encoded pairs a plus always represents a space,
+      # including in names. A literal plus is already escaped as %2B.
+      ::HTTP::Message.create_query_part_str(pairs).gsub("+", "%20")
     end
 
-    def query_value_for_signature(value)
-      value.respond_to?(:read) ? WebMock::Util::UploadBody.read(value, {}) : value
+    def query_reader(value, readers)
+      return value unless value.respond_to?(:read)
+      readers[value] ||= StringIO.new(WebMock::Util::UploadBody.read(value, {}))
     end
-    private :encoded_request_query, :query_value_for_signature
+    private :encoded_request_query, :query_reader
 
     protected
 

@@ -274,6 +274,22 @@ describe "HTTPClient", if: !(RUBY_PLATFORM =~ /java/) do
       expect(a_request(:get, "www.example.com/?a[]=first&a[]=last&a[]=middle")).not_to have_been_made
     end
 
+    it "distinguishes spaces and literal plus signs in query parameter names" do
+      query = {"a b" => "space", "a+b" => "plus"}
+      HTTPClient.new.get("http://www.example.com/", query)
+
+      expect(a_request(:get, "www.example.com/").with(query: query)).to have_been_made.once
+    end
+
+    it "reads a repeated query stream from its current position and preserves it for the client" do
+      value = StringIO.new("prefix-value")
+      value.pos = 7
+      HTTPClient.new.get("http://www.example.com/", [["a", value], ["a", value]])
+
+      expect(a_request(:get, "www.example.com/?a=value&a=")).to have_been_made.once
+      expect(value.pos).to eq(7)
+    end
+
     it "keeps the URI query and adds the query argument" do
       HTTPClient.new.get("http://www.example.com/?a=1", {"b" => "2"})
 
