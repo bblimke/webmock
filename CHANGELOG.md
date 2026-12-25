@@ -8,7 +8,9 @@
 
     If your code calls `session.get("/old")` and your stub returns a 302 with `Location: /new`, Patron now requests `/new`. Previously WebMock returned the 302 immediately. Stub `/new` as well if your test checks the final response. To check the 302 itself, set `session.max_redirects = 0`.
 
-    The redirected request appears in request history. If a target is missing from your VCR cassette, replay can fail or make a real request, depending on your record mode.
+    WebMock records each stubbed hop and runs `after_request` callbacks for it. If the destination has no stub and real connections are allowed, Patron sends the request. With VCR, a missing destination can cause replay to fail or make a real request, depending on your record mode.
+
+    After a 302 from a POST, some versions of Patron and libcurl send another POST with an empty body. Others send a GET. Use the method shown in the error when stubbing the destination.
 
     Patron’s `response.url` now returns the URL of the final response. Previously it returned an empty string for stubbed requests, even when there was no redirect.
 

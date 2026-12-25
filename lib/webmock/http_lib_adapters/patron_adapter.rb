@@ -267,6 +267,7 @@ if defined?(::Patron::Session)
         def self.follow_redirects(req)
           redirects = 0
           limit = req.max_redirects
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + req.timeout if req.timeout.to_f > 0
           redirect_message = nil
           loop do
             signature, response, body = register_request(req, redirect_message)
@@ -284,11 +285,14 @@ if defined?(::Patron::Session)
 
             url = Addressable::URI.parse(req.url)
             url = Addressable::URI.parse("http://#{req.url}") unless url.host
-            target = url.join(location)
-            target.scheme = target.scheme.downcase
-            raise ::Patron::Error, "Unsupported redirect protocol" unless %w[http https].include?(target.scheme)
+            target = resolve_redirect(url, location)
             redirect_message = "Patron followed a #{response.status[0]} redirect from #{url} to #{target}."
             req = req.dup
+            if deadline
+              remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              raise ::Patron::TimeoutError if remaining <= 0
+              req.timeout = remaining
+            end
             req.url = target.to_s
             if target.origin != url.origin
               req.username = req.password = nil
@@ -300,6 +304,28 @@ if defined?(::Patron::Session)
             redirects += 1
             req.max_redirects = limit - redirects if limit > 0
           end
+        end
+
+        def self.resolve_redirect(base, location)
+          target = base.join(location.strip)
+          target.scheme = target.scheme.downcase
+          unless %w[http https].include?(target.scheme)
+            raise ::Patron::UnsupportedProtocol, "Unsupported redirect protocol"
+          end
+          if target.host.to_s.empty? || target.host.include?(" ") || target.port.to_i > 65535
+            raise ::Patron::URLFormatError, "Invalid redirect URL"
+          end
+          # libcurl escapes the Location before following it. Preserve existing
+          # escapes and separators, as well as the order of query parameters.
+          target.path = Addressable::URI.encode_component(target.path, /[ \x80-\xff]/n)
+          target.path = "/" if target.path.empty?
+          if target.query
+            target.query = Addressable::URI.encode_component(target.query.tr(" ", "+"), /[\x80-\xff]/n)
+          end
+          target.fragment = Addressable::URI.encode_component(target.fragment, /[ \x80-\xff]/n)
+          target
+        rescue Addressable::URI::InvalidURIError => error
+          raise ::Patron::URLFormatError, error.message
         end
 
         def self.redirect_location(status, headers)

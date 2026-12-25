@@ -95,7 +95,12 @@ unless RUBY_PLATFORM =~ /java/
           Dir.mktmpdir do |dir|
             path = File.join(dir, "upload")
             File.binwrite(path, "sample")
-            head, body = redirect_chain(302) { |session, url| session.post_file(url, path) }
+            begin
+              head, body = redirect_chain(302) { |session, url| session.post_file(url, path) }
+            rescue Patron::Error => error
+              raise unless error.message.include?("necessary data rewind")
+              skip "This Patron version cannot resend the file after the redirect"
+            end
             stub_request(:post, "#{@sess.base_url}/source").to_return(status: 302, headers: {"Location" => "/destination"})
             destination = stub_request(head.split.first.downcase.to_sym, "#{@sess.base_url}/destination").with(body: body)
             @sess.post_file("/source", path)
@@ -122,6 +127,30 @@ unless RUBY_PLATFORM =~ /java/
           stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => "HTTP://example.org/new"})
           stub_request(:get, "http://example.org/new").to_return(body: "new")
           expect(@sess.get("/old").body).to eq("new")
+        end
+
+        it "escapes a Location before sending it to a real destination" do
+          heads = capture_request_heads do |port|
+            target = "http://127.0.0.1:#{port}/my résumé%2Ffile.pdf?q=a b&tag=2&tag=1"
+            stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => target})
+            @sess.get("/old")
+          end
+          expect(heads.first.lines.first).to eq("GET /my%20r%C3%A9sum%C3%A9%2Ffile.pdf?q=a+b&tag=2&tag=1 HTTP/1.1\r\n")
+        end
+
+        it "raises a Patron error for a malformed redirect destination" do
+          stub_request(:get, "#{@sess.base_url}/old").to_return(status: 302, headers: {"Location" => "http://"})
+          expect { @sess.get("/old") }.to raise_error(Patron::URLFormatError)
+        end
+
+        it "uses the transfer timeout when following an unlimited chain of stubbed redirects" do
+          @sess.max_redirects = -1
+          @sess.timeout = 1
+          # Let the first stub consume the timeout without delaying the suite.
+          allow(Process).to receive(:clock_gettime).and_call_original
+          allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(10.0, 11.1)
+          expect { @sess.get("/a") }.to raise_error(Patron::TimeoutError)
+          expect(a_request(:get, "#{@sess.base_url}/b")).not_to have_been_made
         end
 
         it "names the redirect that led to a missing stub" do
