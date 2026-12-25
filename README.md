@@ -396,7 +396,7 @@ stub_request(:get, "www.example.com/messages").
   with(query: "header=From&header=Reply-To")
 ```
 
-This stub requires both values in that order. A request with only `header=Reply-To`, or with those two values reversed, won't match. Other parameter names can appear in any order. A hash such as `{header: ["From", "Reply-To"]}` describes bracketed parameters (`header[]=From&header[]=Reply-To`).
+This stub requires both values in that order. A request with only `header=Reply-To`, or with those two values reversed, won't match. If the stub specifies several parameter names, those names can appear in any order. A hash such as `{header: ["From", "Reply-To"]}` describes bracketed parameters (`header[]=From&header[]=Reply-To`).
 
 If you explicitly use `:flat_array` notation, repeated values still match in any order. This setting also affects hash query matchers and form bodies and applies to the whole test suite.
 

@@ -12,6 +12,10 @@
 
     Thanks to [alexandergitter](https://github.com/alexandergitter) for the report.
 
+* Match the repeated query keys HTTPClient sends for array values (#490)
+
+    When HTTPClient sends `get(url, {"tag" => ["red", "blue"]})` as `?tag=red&tag=blue`, WebMock now records that URL. Previously it recorded `?tag[]=red&tag[]=blue`. Update affected stubs to `with(query: "tag=red&tag=blue")` and re-record VCR cassettes that match on the old URI.
+
 # 6.0.0
 
 ## Fixes that can fail a spec

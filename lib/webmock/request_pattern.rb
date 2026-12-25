@@ -261,6 +261,8 @@ module WebMock
       # Pairs of the :flat_array notation, which a query string describes
       when Array then WebMock::Util::QueryMapper.values_to_query(params, notation: :flat_array).inspect
       when Hash
+        # Only a query string without matchers keeps repeated keys here. The
+        # string pattern moves them into its URI first.
         if params.any? { |_, v| WebMock::Util::QueryMapper::RepeatedValues === v }
           WebMock::Util::QueryMapper.values_to_query(params).inspect
         else
@@ -472,8 +474,7 @@ module WebMock
     end
 
     def query_params_for_snippet
-      return @query_params unless Hash === @query_params
-      @query_params.reject { |_, v| WebMock::Util::QueryMapper::RepeatedValues === v }
+      Hash === @query_params ? split_repeated_query_params.last : @query_params
     end
 
     def pattern_inspect
@@ -481,13 +482,18 @@ module WebMock
       # In a stub combining a literal URI and a query matcher, keep repeated
       # keys in the URI. A Ruby Hash cannot describe them in the snippet.
       if Hash === @query_params
-        repeated = @query_params.select { |_, v| WebMock::Util::QueryMapper::RepeatedValues === v }
+        repeated = split_repeated_query_params.first
         unless repeated.empty?
           uri = uri.dup
           uri.query = WebMock::Util::QueryMapper.values_to_query(repeated)
         end
       end
       WebMock::Util::URI.strip_default_port_from_uri_string(uri.to_s)
+    end
+
+    # The repeated bare keys and the remaining fields of a query hash.
+    def split_repeated_query_params
+      @query_params.partition { |_, v| WebMock::Util::QueryMapper::RepeatedValues === v }.map(&:to_h)
     end
   end
 
