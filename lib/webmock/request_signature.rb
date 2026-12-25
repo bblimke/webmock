@@ -42,13 +42,15 @@ module WebMock
     # Build a signature for history while preserving the original client
     # objects for stub matchers and callbacks. Keep nested form structure.
     def with_body_values(&block)
-      self.class.new(method, uri, body: map_body_values(body, &block), headers: headers, **proxy_options)
+      self.class.new(method, uri, body: map_body_values(body, &block), headers: headers,
+        proxy: proxy, proxy_unsupported_by: proxy_unsupported_by)
     end
 
     # Keep the native upload available to custom matchers and callbacks while
     # allowing string and structured body patterns to match its contents.
     def with_upload_body(upload)
-      self.class.new(method, uri, body: upload, headers: headers, serialized_body: body, **proxy_options)
+      self.class.new(method, uri, body: upload, headers: headers, serialized_body: body,
+        proxy: proxy, proxy_unsupported_by: proxy_unsupported_by)
     end
 
     # A copy that shares no mutable state with the original.
@@ -97,10 +99,6 @@ module WebMock
 
     private
 
-    def proxy_options
-      proxy_unsupported_by ? {adapter: proxy_unsupported_by} : {proxy: proxy}
-    end
-
     def map_body_values(body, &block)
       case body
       when Array
@@ -122,7 +120,7 @@ module WebMock
         @proxy.delete("scheme") if @proxy["scheme"] == "http"
         @proxy.freeze
       end
-      @proxy_unsupported_by = options.fetch(:adapter, "this HTTP library") unless options.key?(:proxy)
+      @proxy_unsupported_by = options.fetch(:proxy_unsupported_by) { "this HTTP library" unless options.key?(:proxy) }
     end
 
   end

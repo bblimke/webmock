@@ -608,10 +608,14 @@ unless RUBY_PLATFORM =~ /java/
     end
 
     describe "proxy matching" do
-      before(:each) do
-        WebMock.disable_net_connect!
-        WebMock.reset!
+      def get_through_proxy(proxy)
+        sess = Patron::Session.new
+        sess.base_url = "http://www.example.com"
+        sess.proxy = proxy if proxy
+        sess.get("/").body
       end
+
+      include_examples "proxy matching"
 
       it "matches a scheme-less proxy address" do
         url = "http://www.example.com/"
@@ -620,58 +624,6 @@ unless RUBY_PLATFORM =~ /java/
         client.proxy = "10.0.0.1:3128"
         client.get("http://www.example.com/")
         assert_requested(:get, url, proxy: {host: "10.0.0.1", port: "3128"})
-      end
-
-      it "should match request with correct proxy" do
-        stub_request(:get, "www.example.com").with(
-          proxy: {"host" => "proxy.example.com", "port" => 8080}
-        ).to_return(body: "proxied")
-
-        sess = Patron::Session.new
-        sess.base_url = "http://www.example.com"
-        sess.proxy = "http://proxy.example.com:8080"
-        sess.timeout = 10
-        sess.connect_timeout = 10
-        response = sess.get("/")
-        expect(response.body).to eq("proxied")
-      end
-
-      it "should not match request with wrong proxy" do
-        stub_request(:get, "www.example.com").with(
-          proxy: {"host" => "other-proxy.example.com", "port" => 8080}
-        )
-
-        sess = Patron::Session.new
-        sess.base_url = "http://www.example.com"
-        sess.proxy = "http://proxy.example.com:8080"
-        sess.timeout = 10
-        sess.connect_timeout = 10
-        expect {
-          sess.get("/")
-        }.to raise_error(WebMock::NetConnectNotAllowedError)
-      end
-
-      it "should match request without proxy when proxy pattern is nil" do
-        stub_request(:get, "www.example.com").with(proxy: nil).to_return(body: "direct")
-
-        sess = Patron::Session.new
-        sess.base_url = "http://www.example.com"
-        sess.timeout = 10
-        sess.connect_timeout = 10
-        response = sess.get("/")
-        expect(response.body).to eq("direct")
-      end
-
-      it "should match request with proxy when no proxy pattern is specified" do
-        stub_request(:get, "www.example.com").to_return(body: "any")
-
-        sess = Patron::Session.new
-        sess.base_url = "http://www.example.com"
-        sess.proxy = "http://proxy.example.com:8080"
-        sess.timeout = 10
-        sess.connect_timeout = 10
-        response = sess.get("/")
-        expect(response.body).to eq("any")
       end
     end
   end

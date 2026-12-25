@@ -127,7 +127,7 @@ if defined?(Async::HTTP)
           WebMock::RequestSignature.new(
             request.method.downcase.to_sym,
             "#{request.scheme}://#{request.authority}#{request.path}",
-            adapter: "async-http",
+            proxy_unsupported_by: "async-http",
             headers: build_request_headers(request),
             body: body
           )

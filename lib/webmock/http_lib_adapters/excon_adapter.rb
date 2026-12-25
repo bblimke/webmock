@@ -110,7 +110,6 @@ if defined?(Excon)
           params = params.dup
           params.delete(:user)
           params.delete(:password)
-          params.delete(:proxy)
           proxy = params[:__webmock_explicit_proxy]
           if !proxy && params[:socks5_proxy]
             proxy = WebMock::Util::Proxy.parse(params[:socks5_proxy], default_scheme: "socks5") { 1080 }

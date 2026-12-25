@@ -212,7 +212,7 @@ if defined?(::HTTPClient)
       WebMock::RequestSignature.new(
         req.header.request_method.downcase.to_sym,
         uri.to_s,
-        adapter: "HTTPClient",
+        proxy_unsupported_by: "HTTPClient",
         body: req.http_body.dump,
         headers: headers
       )

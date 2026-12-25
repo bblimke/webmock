@@ -215,7 +215,7 @@ if defined?(EventMachine::HttpClient)
         WebMock::RequestSignature.new(
           method.downcase.to_sym,
           uri.to_s,
-          adapter: "em-http-request",
+          proxy_unsupported_by: "em-http-request",
           body: body || (@req.file && File.read(@req.file)),
           headers: headers
         )

@@ -20,7 +20,7 @@ module HTTP
       end
 
       ::WebMock::RequestSignature.new(verb, uri.to_s, {
-        adapter: "http.rb",
+        proxy_unsupported_by: "http.rb",
         headers: headers.to_h,
         body: request_body
       })

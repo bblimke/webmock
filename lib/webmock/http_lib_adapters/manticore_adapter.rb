@@ -91,7 +91,7 @@ if defined?(Manticore)
               headers['Authorization'] = WebMock::Util::Headers.basic_auth_header(credentials.get_user_name,credentials.get_password)
             end
 
-            WebMock::RequestSignature.new(method, uri, {body: body, headers: headers, adapter: "Manticore"})
+            WebMock::RequestSignature.new(method, uri, {body: body, headers: headers, proxy_unsupported_by: "Manticore"})
           end
 
           def read_body(request)

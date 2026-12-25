@@ -83,12 +83,12 @@ module WebMock
       end
 
       def self.endpoint(proxy)
-        proxy.reject { |key, _| key == 'username' || key == 'password' }
+        proxy.except('username', 'password')
       end
 
       def self.url(proxy)
         host = proxy.fetch("host")
-        host = "[#{host}]" if host.include?(':') && !host.start_with?('[')
+        host = "[#{host}]" if host.include?(':')
         port = proxy["port"]
         "#{proxy.fetch("scheme", "http")}://#{host}#{":#{port}" if port}"
       end

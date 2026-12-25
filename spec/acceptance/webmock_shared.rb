@@ -7,6 +7,7 @@ require 'acceptance/shared/stubbing_requests'
 require 'acceptance/shared/allowing_and_disabling_net_connect'
 require 'acceptance/shared/precedence_of_stubs'
 require 'acceptance/shared/complex_cross_concern_behaviors'
+require 'acceptance/shared/proxy_matching'
 
 unless defined? SAMPLE_REQUEST_HEADERS
   SAMPLE_REQUEST_HEADERS = { "Accept" => "application/json" }
