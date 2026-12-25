@@ -33,8 +33,8 @@ module WebMock
       if headers && !headers.empty?
         string << " with headers #{WebMock::Util::MessageString.utf8(WebMock::Util::Headers.sorted_headers_string(headers))}"
       end
-      if proxy && !proxy.empty?
-        string << " with proxy #{Util::Proxy.endpoint(proxy).inspect}"
+      if proxy
+        string << (proxy["host"] ? " with proxy #{Util::Proxy.redacted(proxy).inspect}" : " with an unrecognized proxy address")
       end
       string
     end
@@ -118,7 +118,7 @@ module WebMock
       self.body = options[:body] if options.has_key?(:body)
       self.headers = options[:headers] if options.has_key?(:headers)
       if options[:proxy]
-        @proxy = Util::Proxy.fields(options[:proxy])
+        @proxy = Util::Proxy.parse(options[:proxy]) || {}
         @proxy.delete("scheme") if @proxy["scheme"] == "http"
         @proxy.freeze
       end

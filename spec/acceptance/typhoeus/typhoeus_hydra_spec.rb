@@ -481,12 +481,49 @@ unless RUBY_PLATFORM =~ /java/
         stub_request(:get, url).to_return(body: "ordinary")
         stub_request(:get, url).with(proxy: nil).to_return(body: "direct")
         expect(Typhoeus.get(url, proxy: "http://[invalid").body).to eq("ordinary")
+        expect { Typhoeus.get("http://other.test/", proxy: "http://[invalid") }.
+          to raise_error(WebMock::NetConnectNotAllowedError, /unrecognized proxy address/)
+      end
+
+      it "preserves ordinary stubs when curl credentials have an invalid encoding" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).to_return(body: "ordinary")
+        stub_request(:get, url).with(proxy: nil).to_return(body: "direct")
+        expect(Typhoeus.get(url, proxy: "proxy.test", proxyuserpwd: "\xFF".dup.force_encoding("UTF-8")).body).to eq("ordinary")
       end
 
       it "uses port 443 for an HTTPS proxy with no explicit port" do
         url = "http://www.example.com/"
         stub_request(:get, url).with(proxy: {scheme: "https", host: "proxy.test", port: 443}).to_return(body: "proxied")
         expect(Typhoeus.get(url, proxy: "https://proxy.test").body).to eq("proxied")
+      end
+
+      it "matches a portless proxy URL while recording curl's effective port" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).with(proxy: "http://proxy.test")
+        Typhoeus.get(url, proxy: "http://proxy.test")
+        assert_requested(:get, url, proxy: "proxy.test:1080")
+        assert_not_requested(:get, url, proxy: "proxy.test:80")
+      end
+
+      it "prefers credentials from the proxy URL" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).with(proxy: {username: "url", password: "p:q"})
+        Typhoeus.get(url, proxy: "http://url:p%3Aq@proxy.test", proxyuserpwd: "option:other")
+      end
+
+      it "decodes combined and individual curl credentials in the order they were configured" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).with(proxy: {username: "u@x", password: "p:q"})
+        Typhoeus.get(url, proxy: "proxy.test", proxyuserpwd: "u%40x:p%3Aq")
+        Typhoeus.get(url, proxy: "proxy.test", proxyuserpwd: "old:old", proxyusername: "u%40x", proxypassword: "p%3Aq")
+        Typhoeus.get(url, proxy: "proxy.test", proxypassword: "old", proxyuserpwd: "u%40x:p%3Aq")
+      end
+
+      it "honors Typhoeus's proxy_type alias" do
+        url = "http://www.example.com/"
+        stub_request(:get, url).with(proxy: "socks5://proxy.test:1080")
+        Typhoeus.get(url, proxy: "proxy.test", proxy_type: :socks5)
       end
 
       it "matches a scheme-less proxy address" do

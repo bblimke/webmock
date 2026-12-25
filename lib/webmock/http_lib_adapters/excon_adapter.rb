@@ -16,7 +16,7 @@ if defined?(Excon)
         PARAMS_TO_DELETE = [:expects, :idempotent,
                             :instrumentor_name, :instrumentor,
                             :response_block,
-                            :__construction_args, :stack,
+                            :__construction_args, :__webmock_explicit_proxy, :stack,
                             :connection, :response]
 
         adapter_for :excon
@@ -111,10 +111,9 @@ if defined?(Excon)
           params.delete(:user)
           params.delete(:password)
           params.delete(:proxy)
-          proxy = if (explicit_proxy = params.dig(:__construction_args, :proxy))
-            WebMock::Util::Proxy.parse(explicit_proxy)
-          elsif params[:socks5_proxy]
-            WebMock::Util::Proxy.parse(params[:socks5_proxy], default_scheme: "socks5") { 1080 }
+          proxy = params[:__webmock_explicit_proxy]
+          if !proxy && params[:socks5_proxy]
+            proxy = WebMock::Util::Proxy.parse(params[:socks5_proxy], default_scheme: "socks5") { 1080 }
           end
           method  = (params.delete(:method) || :get).to_s.downcase.to_sym
           params[:query] = to_query(params[:query]) if params[:query].is_a?(Hash)
@@ -227,14 +226,21 @@ if defined?(Excon)
 
   Excon::Connection.class_eval do
     def self.new(args = {})
+      args = args.dup
       args.delete(:__construction_args)
       args = args.merge(proxy: Excon.defaults[:proxy]) if !args.key?(:proxy) && Excon.defaults[:proxy]
+      # RedirectFollower passes the previous connection data, including any
+      # proxy Excon resolved from ENV. Keep the original explicit setting.
+      explicit_proxy = args.delete(:__webmock_explicit_proxy) do
+        WebMock::Util::Proxy.parse(args[:proxy]) { |scheme| ::URI.scheme_list[scheme.upcase]&.default_port }
+      end
       super(args).tap do |instance|
         instance.data[:__construction_args] = args
+        instance.data[:__webmock_explicit_proxy] = explicit_proxy
       end
     end
   end
 
   # Suppresses Excon connection argument validation warning
-  Excon::VALID_CONNECTION_KEYS << :__construction_args
+  Excon::VALID_CONNECTION_KEYS.concat([:__construction_args, :__webmock_explicit_proxy])
 end

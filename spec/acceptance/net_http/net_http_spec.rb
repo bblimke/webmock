@@ -1394,7 +1394,7 @@ describe "Net:HTTP" do
       stub_request(:get, "http://example.test/").with(proxy: "http://user:expected-secret@other.test:3128")
       client = Net::HTTP.new("example.test", 80, "proxy.test", 3128, "user", "actual-secret")
       expect { client.get("/") }.to raise_error(WebMock::NetConnectNotAllowedError) { |error|
-        expect(error.message).to include("proxy.test", "other.test", "proxy:")
+        expect(error.message).to include("proxy.test", "other.test", "proxy:", "username", "password", "[FILTERED]")
         expect(error.message).not_to include("actual-secret", "expected-secret")
       }
     end

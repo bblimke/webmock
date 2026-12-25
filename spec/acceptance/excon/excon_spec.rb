@@ -231,6 +231,21 @@ describe "Excon" do
       expect(Excon.new(url, socks5_proxy: "proxy.test").get.body).to eq("proxied")
     end
 
+    it "keeps the original explicit proxy across redirects when http_proxy is set" do
+      previous = ENV["http_proxy"]
+      ENV["http_proxy"] = "http://environment.test:3128"
+      base = "http://api.example.test"
+      middleware = Excon.defaults[:middlewares] + [Excon::Middleware::RedirectFollower]
+      [nil, "http://explicit.test:3128"].each do |proxy|
+        stub_request(:get, "#{base}/one").with(proxy: proxy).to_return(status: 302, headers: {Location: "#{base}/two"})
+        stub_request(:get, "#{base}/two").with(proxy: proxy).to_return(body: "followed")
+        expect(Excon.new(base, proxy: proxy, middlewares: middleware).get(path: "/one").body).to eq("followed")
+        assert_requested(:get, "#{base}/two", proxy: proxy, times: 1)
+      end
+    ensure
+      ENV["http_proxy"] = previous
+    end
+
     it "ignores an environment proxy and retains the explicitly configured endpoint" do
       previous = ENV["http_proxy"]
       ENV["http_proxy"] = "http://environment.test:3128"

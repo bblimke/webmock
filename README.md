@@ -300,13 +300,15 @@ http.get("/orders")
 assert_requested(:get, url, proxy: { host: "proxy.example.com", port: 3128 })
 ```
 
-A URL without a scheme means HTTP. A hash checks only the fields you give
+A URL without a scheme means HTTP. Include the port to check it, for example
+`proxy.example.com:3128`. A hash checks only the fields you give
 (`host`, `port`, `scheme`, `username`, or `password`). A regexp matches the
 proxy URL without credentials.
 
 `with(proxy: nil)` matches when the client has no proxy set in code, even if
 `http_proxy` or `https_proxy` is set in the environment. Leave out `proxy:`
-to match either way.
+to match either way. If a wrapper such as Faraday reads an environment variable
+and passes its value to Net::HTTP, WebMock sees an explicitly configured proxy.
 
 Net::HTTP, Excon, Patron, Curb and Typhoeus support proxy matching. Using a
 proxy matcher with another client raises an error explaining which clients

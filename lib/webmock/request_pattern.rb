@@ -853,7 +853,7 @@ module WebMock
 
     def to_s
       if Hash === @pattern || (@fields && (@fields.key?("username") || @fields.key?("password")))
-        Util::Proxy.endpoint(@fields).inspect
+        Util::Proxy.redacted(@fields).inspect
       else
         @pattern.inspect
       end

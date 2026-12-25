@@ -41,7 +41,7 @@ module WebMock
         scheme, userinfo, host, port = ::URI::RFC3986_PARSER.split(url)
         return {} unless host
         user, password = userinfo.split(':', 2) if userinfo
-        port ||= block_given? ? yield(scheme) : ::URI.scheme_list[scheme.upcase]&.default_port
+        port ||= yield(scheme) if block_given?
         fields({scheme: scheme, host: host, port: port,
                 username: user && ::URI::DEFAULT_PARSER.unescape(user),
                 password: password && ::URI::DEFAULT_PARSER.unescape(password)}.compact)
@@ -51,15 +51,35 @@ module WebMock
         {}
       end
 
-      def self.curl(url, port = nil, type = nil, credentials = nil)
+      def self.curl(url, options)
+        return if url.nil? || url == ''
+        options = options.transform_keys { |key| key.to_s == "proxy_type" ? "proxytype" : key.to_s }
+        type = options["proxytype"]
         proxy = parse(url, default_scheme: CURL_SCHEMES.fetch(type, type || 'http')) do |scheme|
-          port || (scheme.casecmp?('https') ? 443 : 1080)
+          options["proxyport"] || (scheme.casecmp?('https') ? 443 : 1080)
         end
-        if proxy && credentials
-          user, password = credentials.to_s.split(':', 2)
-          proxy.merge!("username" => user, "password" => password)
+        # Credentials in the URL take precedence over CURLOPT_PROXYUSERPWD.
+        return proxy unless proxy && proxy["host"] && !proxy.key?("username")
+
+        # curl applies combined and individual credential options in setter order.
+        username = password = nil
+        options.each do |key, value|
+          case key
+          when "proxyuserpwd" then username, password = value.to_s.split(':', 2)
+          when "proxyusername" then username = value
+          when "proxypassword" then password = value
+          end
         end
+        proxy["username"] = ::URI::DEFAULT_PARSER.unescape(username.to_s) if username
+        proxy["password"] = ::URI::DEFAULT_PARSER.unescape(password.to_s) if password
         proxy
+      rescue ArgumentError, EncodingError
+        # A credential string can be unreadable even when the URL is valid.
+        {}
+      end
+
+      def self.redacted(proxy)
+        proxy.to_h { |key, value| [key, %w[username password].include?(key) ? "[FILTERED]" : value] }
       end
 
       def self.endpoint(proxy)

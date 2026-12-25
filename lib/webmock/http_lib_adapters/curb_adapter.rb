@@ -350,7 +350,7 @@ if defined?(Curl)
           uri.to_s,
           body: request_body,
           headers: headers,
-          proxy: WebMock::Util::Proxy.curl(proxy_url, proxy_port, proxy_type, proxypwd)
+          proxy: WebMock::Util::Proxy.curl(proxy_url, proxyport: proxy_port, proxytype: proxy_type, proxyuserpwd: proxypwd)
         )
         request_signature
       end

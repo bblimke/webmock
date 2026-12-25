@@ -6,7 +6,7 @@
 
 * Match requests by the proxy configured on the HTTP client (#753, #1126)
 
-    Use `with(proxy: "proxy.example.com:3128")` to check that your code sets a proxy, or `with(proxy: nil)` to check that it leaves the proxy unset. This works with Net::HTTP, Excon, Patron, Curb and Typhoeus. Proxies inherited from the environment do not count as configured.
+    Use `with(proxy: "proxy.example.com:3128")` to check that your code sets a proxy, or `with(proxy: nil)` to check that it leaves the proxy unset. This works with Net::HTTP, Excon, Patron, Curb and Typhoeus. WebMock ignores proxies these clients read from the environment. A wrapper such as Faraday can read the environment itself and pass the proxy explicitly.
 
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
