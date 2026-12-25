@@ -184,8 +184,10 @@ if defined?(::Patron::Session)
           end
         end
 
-        def self.build_request_signature(req)
+        def self.build_request_signature(req, redirected: false)
           uri = WebMock::Util::URI.heuristic_parse(req.url)
+          # libcurl keeps the fragment in the effective URL but omits it from the request.
+          uri.fragment = nil if redirected
           uri.path = uri.normalized_path.gsub("[^:]//","/")
 
           if [:put, :post, :patch].include?(req.action)
@@ -284,7 +286,6 @@ if defined?(::Patron::Session)
             url = Addressable::URI.parse("http://#{req.url}") unless url.host
             target = url.join(location)
             target.scheme = target.scheme.downcase
-            target.fragment = nil
             raise ::Patron::Error, "Unsupported redirect protocol" unless %w[http https].include?(target.scheme)
             redirect_message = "Patron followed a #{response.status[0]} redirect from #{url} to #{target}."
             req = req.dup
@@ -335,7 +336,7 @@ if defined?(::Patron::Session)
         # Records the request and returns its signature with the stubbed
         # response, which is nil when a real request is allowed
         def self.register_request(req, redirect_message)
-          recorded = build_request_signature(req)
+          recorded = build_request_signature(req, redirected: !redirect_message.nil?)
           request_signature = recorded
           if recorded.body && !req.file_name && req.upload_data && !req.upload_data.equal?(recorded.body)
             request_signature = recorded.with_upload_body(req.upload_data)

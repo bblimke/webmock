@@ -10,6 +10,8 @@
 
     The redirected request appears in request history. If a target is missing from your VCR cassette, replay can fail or make a real request, depending on your record mode.
 
+    Patron’s `response.url` now returns the URL of the final response. Previously it returned an empty string for stubbed requests, even when there was no redirect.
+
     Thanks to [babyakd](https://github.com/babyakd) for the fix.
 
 * Match requests without a query string when a stub uses `hash_excluding` (#1165)

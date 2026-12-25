@@ -112,7 +112,9 @@ unless RUBY_PLATFORM =~ /java/
             @sess.base_url = base
             stub_request(:get, "#{base}/old").to_return(status: 302, headers: {"Location" => "/docs#install"})
             stub_request(:get, "#{base}/docs").to_return(body: "docs")
-            expect(@sess.get("/old").body).to eq("docs")
+            response = @sess.get("/old")
+            expect(response.body).to eq("docs")
+            expect(response.url).to eq("http://#{base}/docs#install")
           end
         end
 
