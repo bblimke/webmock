@@ -904,6 +904,12 @@ describe WebMock::RequestPattern do
           expect(WebMock::RequestPattern.new(:get, "www.example.com", query: {a: ["1", "2"], b: "3"})).not_to match(request)
         end
 
+        it "excludes a scalar query value only when the whole parameter matches" do
+          pattern = WebMock::RequestPattern.new(:get, /example/, query: hash_excluding(sort: "name"))
+          expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?sort=name"))
+          expect(pattern).to match(WebMock::RequestSignature.new(:get, "www.example.com/?sort=country&sort=name"))
+        end
+
         context "when using query values notation as flat array" do
           before :all do
             WebMock::Config.instance.query_values_notation = :flat_array

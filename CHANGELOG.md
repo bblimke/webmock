@@ -8,13 +8,17 @@
 
     A stub for `?sort=country&sort=name` now requires both values in that order. Previously it also matched a request for just `?sort=name`. Use the URL or `with(query: "sort=country&sort=name")` to match repeated keys. Request history and failure messages show both values.
 
+    If your stub uses `hash_including(sort: "name")`, it still matches `?sort=name`, but it no longer matches `?sort=country&sort=name`. The reverse applies to `hash_excluding(sort: "name")`. It now accepts the request with both values because it compares the whole parameter.
+
     If VCR matches on the URI, re-record cassettes for requests with repeated bare keys. Older recordings kept only the last value under the default notation. With `:new_episodes`, a mismatch can send a real request and add a recording.
 
     Thanks to [alexandergitter](https://github.com/alexandergitter) for the report.
 
-* Match the repeated query keys HTTPClient sends for array values (#490)
+* Match query arguments the way HTTPClient sends them (#490)
 
     When HTTPClient sends `get(url, {"tag" => ["red", "blue"]})` as `?tag=red&tag=blue`, WebMock now records that URL. Previously it recorded `?tag[]=red&tag[]=blue`. Update affected stubs to `with(query: "tag=red&tag=blue")` and re-record VCR cassettes that match on the old URI.
+
+    On HTTPClient versions that expand arrays, `{"tag" => ["red"]}` gives `?tag=red`. A `nil` value gives `?tag=`. If you pass a nested hash as a value, HTTPClient sends its Ruby string representation as one parameter. WebMock now matches that value too.
 
 # 6.0.0
 
