@@ -294,6 +294,14 @@ describe WebMock::RequestPattern do
         expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?items[][address][city]=Z&items[][address][city]=Y"))
       end
 
+      it "should match an array of hashes regardless of the order of the query keys" do
+        signature = WebMock::RequestSignature.new(:get, "www.example.com/?items[][id]=2&items[][id]=1&page=3&z=4")
+        items = [{"id" => "2"}, {"id" => "1"}]
+        expect(WebMock::RequestPattern.new(:get, "www.example.com", query: {"page" => "3", "items" => items, "z" => "4"})).to match(signature)
+        expect(WebMock::RequestPattern.new(:get, "www.example.com/?z=4", query: {"items" => items, "page" => "3"})).to match(signature)
+        expect(WebMock::RequestPattern.new(:get, "www.example.com", query: {"page" => "3", "items" => items.reverse, "z" => "4"})).not_to match(signature)
+      end
+
       it "should match more than ten indexed hashes in index order" do
         query = (0..10).map { |i| "a[#{i}][b]=#{i}" }.join("&")
         pattern_query = {"a" => (0..10).map { |i| {"b" => i.to_s} }}

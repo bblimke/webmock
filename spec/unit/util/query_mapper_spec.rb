@@ -221,6 +221,11 @@ describe WebMock::Util::QueryMapper do
     expect(subject.query_to_values query).to eq values
   end
 
+  it 'sorts keys and keeps the order of hashes in an array' do
+    values = {"two" => "1", "one" => [{"foo" => "b"}, {"foo" => "a"}]}
+    expect(subject.values_to_query values).to eq "one%5B%5D[foo]=b&one%5B%5D[foo]=a&two=1"
+  end
+
   it 'converts an array nested in an array of hashes, vice versa' do
     query = "one%5B%5D[two][0][three]=four" # one[][two][0][three]=four
     values = {"one" => [{"two" => [{"three" => "four"}]}]}

@@ -237,7 +237,8 @@ module WebMock::Util
           begin
             new_query_values.sort! # may raise for non-comparable values
           rescue NoMethodError, ArgumentError
-            # ignore
+            # sort by key only and keep the order of values with the same key
+            new_query_values = new_query_values.each_with_index.sort_by { |(key, _), index| [key, index] }.map(&:first)
           end
         end
 
