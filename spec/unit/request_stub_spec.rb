@@ -327,6 +327,16 @@ describe WebMock::RequestStub do
 
    end
 
+  describe "to_rack" do
+
+    it "should return the stub, so another response can be declared" do
+      app = lambda { |env| [200, {}, ["abc"]] }
+      expect(@request_stub.to_rack(app).then.to_timeout).to equal(@request_stub)
+      expect(@request_stub.response).to be_a(WebMock::RackResponse)
+      expect(@request_stub.response.should_timeout).to be_truthy
+    end
+
+  end
 
   describe "times" do
 
