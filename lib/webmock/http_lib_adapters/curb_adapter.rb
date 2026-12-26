@@ -433,7 +433,7 @@ if defined?(Curl)
 
       def webmock_follow_location(location)
         first_url = self.url
-        self.url = location
+        self.url = WebMock::Util::URI.heuristic_parse(first_url).join(location).to_s
 
         curb_or_webmock do
           send( :http, {'method' => @webmock_method} )
