@@ -247,7 +247,7 @@ if defined?(Curl)
 
       def webmock_follow_multi_redirect(signature, response)
         location = response.headers && response.headers['Location']
-        return false unless follow_location? && (300..399).include?(response.status[0]) && location
+        return false unless follow_location? && (300..399).include?(response.status[0]) && !location.to_s.empty?
         return false if response.should_timeout || response.exception
 
         @webmock_multi_redirects ||= 0
@@ -419,7 +419,7 @@ if defined?(Curl)
           @on_debug.call("\r\n", 1) if @on_debug
 
           location = webmock_response.headers['Location']
-          if follow_redirects && self.follow_location? && location
+          if follow_redirects && self.follow_location? && !location.to_s.empty?
             @last_effective_url = location
             webmock_follow_location(location)
           end

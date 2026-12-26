@@ -31,6 +31,7 @@ module CurbSpecHelper
   def setup_request(uri, curl, options={})
     curl          ||= Curl::Easy.new
     curl.url      = uri.to_s
+    curl.follow_location = true if options[:follow_location]
     if options[:basic_auth]
       curl.http_auth_types = :basic
       curl.username = options[:basic_auth][0]

@@ -11,6 +11,21 @@ unless RUBY_PLATFORM =~ /java/
 
     include_examples "with WebMock", :literal_symbol_headers
 
+    it "returns the redirect response when Location is empty" do
+      url = "http://example.com/orders"
+      stub = stub_request(:get, url).to_return(
+        {status: 302, headers: {"Location" => ""}, body: "stay here"},
+        {status: 200, body: "requested again"}
+      )
+
+      curl = curb_http_request(url, :get, nil, follow_location: true)
+
+      expect(curl.response_code).to eq(302)
+      expect(curl.body_str).to eq("stay here")
+      expect(curl.last_effective_url).to eq(url)
+      expect(stub).to have_been_requested.once
+    end
+
     describe "when doing PUTs" do
       it "should stub them" do
         stub_request(:put, "www.example.com").with(body: "01234")

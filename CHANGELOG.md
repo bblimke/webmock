@@ -26,6 +26,10 @@ There is a second case if the request repeats the parameter. For `?status=open&s
 
 In 6.0, a stub looking for `{"prénom" => "Zoé"}` could miss a URL-encoded field even when the name and value looked identical. WebMock now reads a valid UTF-8 field name with the same encoding as the Ruby string in your test. A stub requiring that name and value now matches, and a stub excluding them now rejects the request. If you wrote `"prénom".b` to make the old test pass, change it to `"prénom"`.
 
+### Do you stub redirects for `Curl::Easy`?
+
+If a stub for `http://example.com/old` returns `Location: /new` and your client follows redirects, stub `http://example.com/new` as the destination. WebMock 6.0 tried to request `http://new/` instead. To redirect to another host, give the full URL in `Location`. Curb treats `www.example.org/new` as a path on the current host.
+
 ### Do you stub redirects in Patron or check `response.url` on a stubbed response?
 
 If your stub for `/old` returned a 302 pointing to `/new`, WebMock 6.0 returned the 302 to your code. In 7.0, Patron follows it when your session allows redirects. If your test expects the final response, stub `/new` too. Without that stub, the test can fail with an unregistered request or contact the real destination if your suite allows network connections.
@@ -51,6 +55,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Follow relative redirects in `Curl::Easy` (#1168)
+
+    WebMock now resolves each redirect against the URL that returned it. For example, a redirect from `/orders/old` to `new` requests `/orders/new`. If the `Location` header is empty, both `Curl::Easy` and `Curl::Multi` return the original response.
+
+    Thanks to [vikashagarwal](https://github.com/vikashagarwal) for the relative redirect fix.
 
 * Follow stubbed redirects in Patron (#1071, #1157)
 
