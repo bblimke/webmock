@@ -235,9 +235,10 @@ module WebMock::Util
           # Useful default for OAuth and caching.
           # Only to be used for non-Array inputs. Arrays should preserve order.
           begin
-            new_query_values.sort! # may raise for non-comparable values
+            new_query_values = new_query_values.sort # may raise for non-comparable values
           rescue NoMethodError, ArgumentError
-            # ignore
+            # sort by key only and keep the order of values with the same key
+            new_query_values = new_query_values.each_with_index.sort_by { |(key, _), index| [key, index] }.map(&:first)
           end
         end
 
