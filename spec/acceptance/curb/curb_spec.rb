@@ -541,6 +541,19 @@ unless RUBY_PLATFORM =~ /java/
           expect(@curl.last_effective_url).to eq('http://blog.example.com')
         end
 
+        it 'should resolve a relative location against the current url' do
+          stub_request(:any, 'example.com/a/b').
+            to_return(status: 302, headers: { 'Location' => '/c/d' })
+          stub_request(:any, 'example.com/c/d').
+            to_return(status: 302, headers: { 'Location' => 'e?f=1' })
+          stub_request(:any, 'example.com/c/e?f=1').to_return(body: 'relative')
+
+          @curl.url = 'http://example.com/a/b'
+          @curl.http_get
+          expect(@curl.body_str).to eq('relative')
+          expect(@curl.last_effective_url).to eq('http://example.com/c/e?f=1')
+        end
+
         it 'should maintain the original url' do
           stub_request(:any, 'example.com').
             to_return(headers: { 'Location' => 'http://www.example.com' })
