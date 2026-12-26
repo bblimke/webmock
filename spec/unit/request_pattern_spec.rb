@@ -237,6 +237,15 @@ describe WebMock::RequestPattern do
         not_to match(WebMock::RequestSignature.new(:get, "www.example.com?a=2&b=1"))
     end
 
+    it "should match if uri pattern has an uppercase scheme" do
+      expect(WebMock::RequestPattern.new(:get, "HTTP://www.example.com/a")).
+        to match(WebMock::RequestSignature.new(:get, "http://www.example.com/a"))
+      expect(WebMock::RequestPattern.new(:get, "HTTPS://www.example.com/a")).
+        to match(WebMock::RequestSignature.new(:get, "https://www.example.com/a"))
+      expect(WebMock::RequestPattern.new(:get, "HTTPS://www.example.com/a")).
+        not_to match(WebMock::RequestSignature.new(:get, "http://www.example.com/a"))
+    end
+
     it "should match for uri parameters in different order" do
       expect(WebMock::RequestPattern.new(:get, "www.example.com?b=2&a=1")).
         to match(WebMock::RequestSignature.new(:get, "www.example.com?a=1&b=2"))

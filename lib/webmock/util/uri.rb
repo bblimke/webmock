@@ -35,7 +35,7 @@ module WebMock
 
       def self.normalize_uri(uri)
         return uri if uri.is_a?(Regexp)
-        uri = 'http://' + uri unless uri.match('^https?://') if uri.is_a?(String)
+        uri = 'http://' + uri unless uri.match(%r{^https?://}i) if uri.is_a?(String)
         NORMALIZED_URIS[Config.instance.query_values_notation][uri].dup
       end
 
