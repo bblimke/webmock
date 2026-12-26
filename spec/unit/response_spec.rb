@@ -423,6 +423,24 @@ describe WebMock::Response do
         expect(@response.evaluate(@request_signature).status).to eq([302, ""])
       end
 
+      it "should have evaluated exception" do
+        @response = WebMock::Response.new(exception: lambda {|request| IOError.new(request.body)})
+        expect { @response.evaluate(@request_signature).raise_error_if_any }.to raise_error(IOError, "abc")
+      end
+
+      it "should have evaluated exception given as a class or a string" do
+        @response = WebMock::Response.new(exception: lambda {|request| IOError})
+        expect { @response.evaluate(@request_signature).raise_error_if_any }.to raise_error(IOError, "Exception from WebMock")
+
+        @response = WebMock::Response.new(exception: lambda {|request| "hello"})
+        expect { @response.evaluate(@request_signature).raise_error_if_any }.to raise_error(StandardError, "hello")
+      end
+
+      it "should not raise if evaluated exception is nil" do
+        @response = WebMock::Response.new(body: "abc", exception: lambda {|request| nil})
+        expect { @response.evaluate(@request_signature).raise_error_if_any }.not_to raise_error
+      end
+
     end
 
   end
