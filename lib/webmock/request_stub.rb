@@ -68,6 +68,7 @@ module WebMock
 
     def to_rack(app, options={})
       @responses_sequences << ResponsesSequence.new([RackResponse.new(app)])
+      self
     end
 
     def to_raise(*exceptions)
