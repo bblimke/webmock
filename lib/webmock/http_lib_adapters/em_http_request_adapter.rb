@@ -58,27 +58,146 @@ if defined?(EventMachine::HttpClient)
         request_signature = client.request_signature
 
         if client.stubbed_webmock_response
-          conn = HttpStubConnection.new rand(10000)
           post_init
-
-          @deferred = false
-          @conn = conn
-
-          conn.parent = self
-          conn.pending_connect_timeout = @connopts.connect_timeout
-          conn.comm_inactivity_timeout = @connopts.inactivity_timeout
-
+          setup_stub_connection
           finalize_request(client)
           @conn.set_deferred_status :succeeded
         elsif WebMock.net_connect_allowed_for_request?(request_signature)
+          @stubbed_connection = false
           super
         else
           raise WebMock::NetConnectNotAllowedError.new(request_signature)
         end
       end
 
+      def redirect(client, new_location)
+        if client.req.keepalive && @stubbed_connection
+          old_location = client.req.uri
+          resolved = client.req.set_uri(new_location)
+
+          if old_location.origin != resolved.origin
+            conn = HttpConnection.new
+            client.conn = conn
+            conn.connopts = @connopts
+            conn.connopts.https = resolved.scheme == "https"
+            conn.uri = client.req.uri
+            conn.activate_connection(client)
+          elsif client.stubbed_webmock_response
+            @clients.push client
+            client.connection_completed
+          elsif WebMock.net_connect_allowed_for_request?(client.request_signature)
+            @clients.push client
+            connect_real_for_redirect(client)
+          else
+            raise WebMock::NetConnectNotAllowedError.new(client.request_signature)
+          end
+        else
+          super
+        end
+      end
+
+      def unbind(reason = nil)
+        unless @stubbed_connection
+          clients = @clients.dup
+          @clients.clear
+          clients.each { |c| c.unbind(reason) }
+        end
+
+        if r = @pending.shift
+          r.reset!
+          @p.reset!
+
+          request_signature = r.request_signature
+
+          if r.stubbed_webmock_response
+            @clients.push r
+            setup_stub_connection
+            @conn.callback { r.connection_completed }
+            @conn.set_deferred_status :succeeded
+          elsif WebMock.net_connect_allowed_for_request?(request_signature)
+            @clients.push r
+            if @stubbed_connection
+              connect_real_for_redirect(r)
+            else
+              reconnect_for_redirect(r)
+            end
+          else
+            @deferred = true
+            @conn.close_connection unless @stubbed_connection
+            raise WebMock::NetConnectNotAllowedError.new(request_signature)
+          end
+        else
+          @deferred = true
+          @conn.close_connection unless @stubbed_connection
+        end
+      end
+
+      def stubbed_connection?
+        !!@stubbed_connection
+      end
+
+      def pending_redirects?
+        defined?(@pending) && !@pending.empty?
+      end
+
+      def clear_pending_redirects
+        @pending.clear if defined?(@pending)
+      end
+
       def drop_client
         @clients.shift
+      end
+
+      private
+
+      def setup_stub_connection
+        @stubbed_connection = true
+        conn = HttpStubConnection.new rand(10000)
+
+        @deferred = false
+        @conn = conn
+
+        conn.parent = self
+        conn.pending_connect_timeout = @connopts.connect_timeout
+        conn.comm_inactivity_timeout = @connopts.inactivity_timeout
+      end
+
+      def connect_real_for_redirect(client)
+        host = @connopts.proxy ? @connopts.host : client.req.host
+        port = @connopts.proxy ? @connopts.port : client.req.port
+        @connopts.https = client.req.ssl?
+        @connopts.tls[:sni_hostname] = client.req.host
+
+        EventMachine.bind_connect(@connopts.bind, @connopts.bind_port,
+                                  host, port,
+                                  HttpStubConnection) do |conn|
+          @stubbed_connection = false
+          @deferred = false
+          @conn = conn
+
+          conn.parent = self
+          conn.pending_connect_timeout = @connopts.connect_timeout
+          conn.comm_inactivity_timeout = @connopts.inactivity_timeout
+        end
+        @conn.callback { client.connection_completed }
+      rescue EventMachine::ConnectionError => e
+        @clients.pop.close(e.message)
+      end
+
+      def reconnect_for_redirect(client)
+        @conn.set_deferred_status :unknown
+
+        if @connopts.proxy
+          @conn.reconnect(@connopts.host, @connopts.port)
+        else
+          @conn.reconnect(client.req.host, client.req.port)
+        end
+
+        @conn.pending_connect_timeout = @connopts.connect_timeout
+        @conn.comm_inactivity_timeout = @connopts.inactivity_timeout
+        @conn.callback { client.connection_completed }
+      rescue EventMachine::ConnectionError => e
+        @clients.pop.close(e.message)
       end
     end
 
@@ -100,8 +219,16 @@ if defined?(EventMachine::HttpClient)
           @conn.drop_client
           fail(self)
         else
-          @conn.receive_data(response)
-          succeed(self)
+          conn = @conn
+          followed = @req.followed
+          conn.receive_data(response)
+          if @deferred_status == :failed
+            conn.clear_pending_redirects if conn.stubbed_connection?
+          elsif @req.followed > followed
+            conn.unbind if conn.stubbed_connection? && conn.pending_redirects?
+          elsif @deferred_status != :succeeded
+            succeed(self)
+          end
         end
       end
 
@@ -119,12 +246,12 @@ if defined?(EventMachine::HttpClient)
       end
 
       def send_request(head, body)
-        if stubbed_webmock_response
-          WebMock::CallbackRegistry.invoke_callbacks({lib: :em_http_request}, request_signature, stubbed_webmock_response)
+        if (response = stubbed_webmock_response)
+          WebMock::CallbackRegistry.invoke_callbacks({lib: :em_http_request}, request_signature, response)
           @uri ||= nil
           EM.next_tick {
-            setup(make_raw_response(stubbed_webmock_response), @uri,
-                  stubbed_webmock_response.should_timeout ? Errno::ETIMEDOUT : nil)
+            setup(make_raw_response(response), @uri,
+                  response.should_timeout ? Errno::ETIMEDOUT : nil)
           }
           self
         elsif WebMock.net_connect_allowed_for_request?(request_signature)
@@ -143,8 +270,9 @@ if defined?(EventMachine::HttpClient)
             webmock_response)
         end
         @request_signature = nil
+        @headers_and_body_processed_by_middleware = nil
         @webmock_response_headers = nil
-        remove_instance_variable(:@stubbed_webmock_response)
+        remove_instance_variable(:@stubbed_webmock_response) if defined?(@stubbed_webmock_response)
 
         super
       end
@@ -205,6 +333,8 @@ if defined?(EventMachine::HttpClient)
         query = @req.query
 
         uri.query = encode_query(@req.uri, query).slice(/\?(.*)/, 1)
+        uri.fragment = nil
+        uri.scheme = uri.scheme.downcase if uri.scheme
 
         body = form_encode_body(body) if body.is_a?(Hash)
 
