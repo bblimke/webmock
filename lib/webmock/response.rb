@@ -94,7 +94,7 @@ module WebMock
       @exception = case exception
       when String then StandardError.new(exception)
       when Class then exception.new('Exception from WebMock')
-      when Exception then exception
+      when Exception, Proc then exception
       end
     end
 
@@ -128,7 +128,7 @@ module WebMock
       self.headers = @headers.call(request_signature) if @headers.is_a?(Proc)
       self.status = @status.call(request_signature) if @status.is_a?(Proc)
       @should_timeout = @should_timeout.call(request_signature) if @should_timeout.is_a?(Proc)
-      @exception = @exception.call(request_signature) if @exception.is_a?(Proc)
+      self.exception = @exception.call(request_signature) if @exception.is_a?(Proc)
       self
     end
 

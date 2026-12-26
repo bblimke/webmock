@@ -123,6 +123,13 @@ shared_context "declared responses" do |*adapter_info|
     end
 
     describe "when response parts were declared as lambdas" do
+      it "should raise the exception returned by the lambda" do
+        stub_request(:post, "www.example.com").to_return(exception: lambda { |request| MyException.new(request.body) })
+        expect {
+          http_request(:post, "http://www.example.com/", body: 'an exception')
+        }.to raise_error(MyException, "an exception")
+      end
+
       it "should return evaluated response body" do
         stub_request(:post, "www.example.com").to_return(body: lambda { |request| request.body })
         expect(http_request(:post, "http://www.example.com/", body: "echo").body).to eq("echo")
