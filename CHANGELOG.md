@@ -92,6 +92,14 @@ If Patron follows a redirect, check that the cassette includes the destination t
 
     On HTTPClient versions that expand arrays, `{"tag" => ["red"]}` gives `?tag=red`. A `nil` value gives `?tag=`. If you pass a nested hash as a value, HTTPClient sends its Ruby string representation as one parameter. WebMock now matches that value too.
 
+## Bug fixes
+
+* Return the request stub from `to_rack` (#1167)
+
+    You can now save `stub = stub_request(:get, url).to_rack(app)` and call `assert_requested(stub)` after the request. Previously, `to_rack` returned an internal array and the assertion raised `ArgumentError`.
+
+    Thanks to [vikashagarwal](https://github.com/vikashagarwal) for the fix.
+
 # 6.0.0
 
 ## Fixes that can fail a spec
