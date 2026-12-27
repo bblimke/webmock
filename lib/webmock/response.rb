@@ -202,9 +202,14 @@ module WebMock
 
     def read_raw_response(io)
       socket = ::Net::BufferedIO.new(io)
-      status_line = socket.readuntil("\n").sub(%r{\AHTTP/([23]) }, 'HTTP/\1.0 ')
-      response = ::Net::HTTPResponse.read_new(::Net::BufferedIO.new(StringIO.new(status_line + "\r\n")))
-      ::Net::HTTPResponse.send(:each_response_header, socket) { |key, value| response.add_field(key, value) }
+      response = read_raw_response_head(socket, socket.readuntil("\n"))
+      # curl -is also writes interim responses, such as 100 Continue, before the
+      # final one. After 101 the connection no longer has to speak HTTP.
+      while response.is_a?(::Net::HTTPInformation) && response.code != "101"
+        status_line = socket.readuntil("\n", true)
+        break unless status_line.match?(%r{\AHTTP/\S+ \d{3}})
+        response = read_raw_response_head(socket, status_line)
+      end
       transfer_encoding = response.delete('transfer-encoding') #chunks were already read by curl
       response.reading_body(socket, true) {}
 
@@ -221,6 +226,13 @@ module WebMock
       options
     ensure
       socket.close
+    end
+
+    def read_raw_response_head(socket, status_line)
+      status_line = status_line.sub(%r{\AHTTP/([23]) }, 'HTTP/\1.0 ')
+      response = ::Net::HTTPResponse.read_new(::Net::BufferedIO.new(StringIO.new(status_line + "\r\n")))
+      ::Net::HTTPResponse.send(:each_response_header, socket) { |key, value| response.add_field(key, value) }
+      response
     end
 
     InvalidBody = Class.new(StandardError)

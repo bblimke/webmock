@@ -282,6 +282,35 @@ describe WebMock::Response do
       end
     end
 
+    it "skips interim responses, as curl writes them before the final one" do
+      response = WebMock::Response.new(
+        "HTTP/1.1 100 Continue\r\n\r\n" \
+        "HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\n" \
+        "HTTP/1.1 201 Created\r\nContent-Length: 5\r\n\r\nhello")
+      expect(response.status).to eq([201, "Created"])
+      expect(response.headers).to eq("Content-Length" => "5")
+      expect(response.body).to eq("hello")
+    end
+
+    it "skips an interim response with an HTTP/2 status line" do
+      response = WebMock::Response.new("HTTP/2 103 \r\nlink: </a.css>\r\n\r\nHTTP/2 200 \r\ncontent-length: 5\r\n\r\nhello")
+      expect(response.status).to eq([200, ""])
+      expect(response.headers).to eq("Content-Length" => "5")
+      expect(response.body).to eq("hello")
+    end
+
+    it "keeps an interim response that no other response follows" do
+      response = WebMock::Response.new("HTTP/1.1 100 Continue\r\n\r\n")
+      expect(response.status).to eq([100, "Continue"])
+      expect(response.body).to eq("")
+    end
+
+    it "keeps a 101 response" do
+      response = WebMock::Response.new("HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\n\r\nHTTP/2 200 \r\n\r\n")
+      expect(response.status).to eq([101, "Switching Protocols"])
+      expect(response.headers).to eq("Upgrade" => "h2c")
+    end
+
     it "leaves it to Net::HTTP to find where the headers end" do
       raw = "HTTP/1.1 200 OK\r\n" \
             "X-First: yes\r\n" \
