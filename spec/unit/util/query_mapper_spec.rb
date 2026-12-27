@@ -116,6 +116,12 @@ describe WebMock::Util::QueryMapper do
       expect(hsh['a']).to eq([{"b" => [{"c" => "1"}, {"c" => "2"}]}])
     end
 
+    it "should keep a parameter without a name" do
+      [:subscript, :dot].each do |notation|
+        expect(subject.query_to_values("a=1&=2", notation: notation)).to eq({"a" => "1", "" => "2"})
+      end
+    end
+
     it 'should not attempt to mutate its query argument' do
       query = "a=foo".freeze
       hsh = subject.query_to_values(query)
