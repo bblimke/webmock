@@ -960,6 +960,12 @@ describe WebMock::RequestPattern do
           expect(WebMock::RequestPattern.new(:get, "www.example.com", query: {a: ["1", "2"], b: "3"})).not_to match(request)
         end
 
+        it "should match a symbol value in hash_including" do
+          request = WebMock::RequestSignature.new(:get, "www.example.com/?a=b&c=1")
+          expect(WebMock::RequestPattern.new(:get, "www.example.com", query: WebMock::API.hash_including(a: :b))).to match(request)
+          expect(WebMock::RequestPattern.new(:get, "www.example.com", query: WebMock::API.hash_including(a: :x))).not_to match(request)
+        end
+
         it "excludes a scalar query value only when the whole parameter matches" do
           pattern = WebMock::RequestPattern.new(:get, /example/, query: hash_excluding(sort: "name"))
           expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?sort=name"))
@@ -1228,6 +1234,11 @@ describe WebMock::RequestPattern do
               to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'a=1&c[d][]=e&b=five&c[d][]=f'))
           end
 
+          it "should match symbol values" do
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: {a: :b, c: [:d]})).
+              to match(WebMock::RequestSignature.new(:post, "www.example.com", body: "a=b&c[]=d"))
+          end
+
           it "uses the last value of a repeated bare field in a form body" do
             expect(WebMock::RequestPattern.new(:post, "www.example.com", body: {b: "new"})).
               to match(WebMock::RequestSignature.new(:post, "www.example.com", body: "b=old&b=new"))
@@ -1340,6 +1351,41 @@ describe WebMock::RequestPattern do
               expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: {1 => "a", "b" => {2 => "c"}})).
                 to match(WebMock::RequestSignature.new(:post, "www.example.com",
                 headers: {content_type: content_type}, body: "{\"1\":\"a\",\"b\":{\"2\":\"c\"}}"))
+            end
+
+            it "should match symbol values" do
+              signature = WebMock::RequestSignature.new(:post, "www.example.com",
+                headers: {content_type: content_type}, body: "{\"a\":\"b\",\"c\":[\"d\",{\"e\":\"f\"}]}")
+              expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: {a: :b, c: [:d, {e: :f}]})).
+                to match(signature)
+              expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: {a: :x, c: [:d, {e: :f}]})).
+                not_to match(signature)
+              expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: WebMock::API.hash_including(a: :b))).
+                to match(signature)
+            end
+
+            it "should compare symbols inside nested RSpec matchers as strings" do
+              mocks = RSpec::Mocks::ArgumentMatchers
+              including = mocks::HashIncludingMatcher.new({role: :admin})
+              excluding = mocks::HashExcludingMatcher.new({role: :admin})
+              array_including = mocks::ArrayIncludingMatcher.new([:admin])
+              array_excluding = mocks::ArrayExcludingMatcher.new([:admin])
+              nested = mocks::ArrayIncludingMatcher.new([mocks::HashIncludingMatcher.new({role: :admin})])
+
+              matches = lambda do |matcher, json|
+                WebMock::RequestPattern.new(:post, "www.example.com", body: {user: matcher}).matches?(
+                  WebMock::RequestSignature.new(:post, "www.example.com",
+                    headers: {content_type: content_type}, body: "{\"user\":#{json}}"))
+              end
+              expect(matches.(including, '{"role":"admin","a":1}')).to be(true)
+              expect(matches.(including, '{"role":"guest"}')).to be(false)
+              expect(matches.(excluding, '{"role":"admin"}')).to be(false)
+              expect(matches.(excluding, '{"role":"guest"}')).to be(true)
+              expect(matches.(array_including, '["admin","a"]')).to be(true)
+              expect(matches.(array_including, '["guest"]')).to be(false)
+              expect(matches.(array_excluding, '["admin"]')).to be(false)
+              expect(matches.(array_excluding, '["guest"]')).to be(true)
+              expect(matches.(nested, '[{"role":"admin"}]')).to be(true)
             end
 
             it "should not match if the request body has a different top level array" do

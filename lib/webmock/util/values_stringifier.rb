@@ -3,7 +3,7 @@
 class WebMock::Util::ValuesStringifier
   def self.stringify_values(value)
     case value
-    when String, Numeric, TrueClass, FalseClass
+    when String, Symbol, Numeric, TrueClass, FalseClass
       value.to_s
     when Hash
       Hash[
