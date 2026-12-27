@@ -269,6 +269,22 @@ describe WebMock::Response do
       expect(response.body).to eq("")
     end
 
+    it "skips the interim responses that curl writes before the final one" do
+      response = WebMock::Response.new(
+        "HTTP/1.1 100 Continue\r\n\r\n" \
+        "HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\n" \
+        "HTTP/1.1 201 Created\r\nX-A: b\r\nContent-Length: 2\r\n\r\nhi")
+      expect(response.status).to eq([201, "Created"])
+      expect(response.headers).to eq("X-A" => "b", "Content-Length" => "2")
+      expect(response.body).to eq("hi")
+    end
+
+    it "keeps an informational response when no other response follows" do
+      expect(WebMock::Response.new("HTTP/1.1 100 Continue\r\n\r\n").status).to eq([100, "Continue"])
+      expect(WebMock::Response.new("HTTP/1.1 101 Switching Protocols\r\n\r\nHTTP/1.1 200 OK\r\n\r\n").status).
+        to eq([101, "Switching Protocols"])
+    end
+
     it "reads a binary body from a file with an HTTP/2 status line" do
       body = "\x89PNG\r\n\x1A\n\x00\xFF\r\n\r\n".b
       Tempfile.create("response") do |file|
