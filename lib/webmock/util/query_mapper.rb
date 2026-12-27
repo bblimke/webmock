@@ -136,7 +136,7 @@ module WebMock::Util
           current_hash[subkeys.last] = [] unless current_hash[subkeys.last]
           current_hash[subkeys.last] << value
         else
-          current_hash[subkeys.last] = value
+          current_hash[subkeys.last.to_s] = value
         end
       end
 
@@ -151,7 +151,7 @@ module WebMock::Util
           current_node[subkey] = node unless current_node[subkey]
           current_node = current_node[subkey]
         end
-        last_key = subkeys.last
+        last_key = subkeys.last.to_s
         array_value = !!(last_key =~ /\[\]$/)
         last_key = last_key.gsub(/[\[\]]/, '')
         if current_node.is_a? Array
