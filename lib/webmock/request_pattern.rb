@@ -527,6 +527,7 @@ module WebMock
 
     def initialize(pattern)
       @pattern = pattern.is_a?(Hash) ? normalize_hash(pattern) : webmock_hash_matcher(pattern)
+      @pattern = stringify_symbols(@pattern) if parses_body?
     end
 
     # True for a hash, an array, hash_including or hash_excluding, which
@@ -685,6 +686,21 @@ module WebMock
 
     def normalize_hash(hash)
       Hash[WebMock::Util::HashKeysStringifier.stringify_keys!(hash, deep: true).sort]
+    end
+
+    # A parsed body never has symbols, a symbol is sent as a string.
+    def stringify_symbols(value)
+      case value
+      when Symbol then value.to_s
+      when Hash then value.transform_values { |v| stringify_symbols(v) }
+      when Array then value.map { |v| stringify_symbols(v) }
+      when WebMock::Matchers::HashArgumentMatcher
+        # A copy, so a subclass keeps its own constructor and state.
+        value.dup.tap do |matcher|
+          matcher.instance_variable_set(:@expected, stringify_symbols(value.expected))
+        end
+      else value
+      end
     end
   end
 
