@@ -34,9 +34,19 @@ A stub with `with(query: hash_excluding(status: "paid"))` now matches `/orders`.
 
 There is a second case if the request repeats the parameter. For `?status=open&status=paid`, WebMock used to see just `"paid"`, so the stub rejected the request. In 7.0 it compares the full sequence of values. That sequence is different from the single value `"paid"`, so the stub matches. An assertion with the same matcher counts that request too.
 
+### Do your body or query matchers use integer keys or symbol values?
+
+Suppose your stub uses `with(body: hash_excluding(status: :active))` and your app sends the JSON body `{"status":"active"}`. In 6.0 the stub could answer that request because WebMock treated `:active` and `"active"` as different values. In 7.0 the stub rejects it. If the test needs a response for active users too, give that case its own stub.
+
+The same applies to integer keys. For example, `hash_excluding(1 => "paid")` now rejects `{"1":"paid"}`. If a pattern uses both `1` and `"1"` as keys, WebMock treats them as one key and keeps the last value.
+
 ### Do you match query or form fields with names such as `prénom`?
 
 In 6.0, a stub looking for `{"prénom" => "Zoé"}` could miss a URL-encoded field even when the name and value looked identical. WebMock now reads a valid UTF-8 field name with the same encoding as the Ruby string in your test. A stub requiring that name and value now matches, and a stub excluding them now rejects the request. If you wrote `"prénom".b` to make the old test pass, change it to `"prénom"`.
+
+### Do you use `:dot` notation and match a form field with an empty name?
+
+If you used `with(body: {nil => "1"})` to match the form body `=1`, use `with(body: {"" => "1"})` in 7.0.
 
 ### Do you stub redirects for `Curl::Easy`?
 
@@ -69,6 +79,18 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Match integer keys in body and query hashes (#1172)
+
+    `with(body: {1 => "paid"})` now matches the JSON body `{"1":"paid"}`. JSON object keys are strings, even when the Ruby hash used to build the request has integer keys.
+
+    Thanks to [Eduardo Afonso](https://github.com/eduardo-afonsojr) for the fix.
+
+* Match symbol values in body and query patterns (#1173)
+
+    `with(body: {status: :active})` now matches both the JSON body `{"status":"active"}` and the form body `status=active`. This also works inside matchers. For example, `with(query: hash_including(status: :active))` matches `?status=active&page=2`.
+
+    Thanks to [Eduardo Afonso](https://github.com/eduardo-afonsojr) for the fix.
 
 * Match HTTP and HTTPS URLs regardless of how the scheme is capitalized (#1169)
 
@@ -141,6 +163,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
     On HTTPClient versions that expand arrays, `{"tag" => ["red"]}` gives `?tag=red`. A `nil` value gives `?tag=`. If you pass a nested hash as a value, HTTPClient sends its Ruby string representation as one parameter. WebMock now matches that value too.
 
 ## Bug fixes
+
+* Accept query parameters with an empty name (#1176)
+
+    A request to `/search?q=a&=b` used to raise an error before WebMock could check its stubs. WebMock now reads `=b` as a parameter with the name `""` and the value `"b"`. A stub for that URL still requires both parameters.
+
+    Thanks to [vikashagarwal](https://github.com/vikashagarwal) for the fix.
 
 * Return the request stub from `to_rack` (#1167)
 
