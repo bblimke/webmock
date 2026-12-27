@@ -699,8 +699,19 @@ module WebMock
         value.dup.tap do |matcher|
           matcher.instance_variable_set(:@expected, stringify_symbols(value.expected))
         end
-      else value
+      else stringify_rspec_matcher_symbols(value)
       end
+    end
+
+    # RSpec's nested hash and array matchers stay RSpec matchers. One without
+    # symbols is kept as it is.
+    def stringify_rspec_matcher_symbols(matcher)
+      return matcher unless rSpecHashMatcher?(matcher) || rSpecArrayMatcher?(matcher)
+
+      name = matcher.instance_variable_defined?(:@expected) ? :@expected : :@unexpected
+      expected = matcher.instance_variable_get(name)
+      converted = stringify_symbols(expected)
+      converted == expected ? matcher : matcher.class.new(converted)
     end
   end
 

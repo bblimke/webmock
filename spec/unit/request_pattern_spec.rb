@@ -1358,6 +1358,30 @@ describe WebMock::RequestPattern do
                 to match(signature)
             end
 
+            it "should compare symbols inside nested RSpec matchers as strings" do
+              mocks = RSpec::Mocks::ArgumentMatchers
+              including = mocks::HashIncludingMatcher.new({role: :admin})
+              excluding = mocks::HashExcludingMatcher.new({role: :admin})
+              array_including = mocks::ArrayIncludingMatcher.new([:admin])
+              array_excluding = mocks::ArrayExcludingMatcher.new([:admin])
+              nested = mocks::ArrayIncludingMatcher.new([mocks::HashIncludingMatcher.new({role: :admin})])
+
+              matches = lambda do |matcher, json|
+                WebMock::RequestPattern.new(:post, "www.example.com", body: {user: matcher}).matches?(
+                  WebMock::RequestSignature.new(:post, "www.example.com",
+                    headers: {content_type: content_type}, body: "{\"user\":#{json}}"))
+              end
+              expect(matches.(including, '{"role":"admin","a":1}')).to be(true)
+              expect(matches.(including, '{"role":"guest"}')).to be(false)
+              expect(matches.(excluding, '{"role":"admin"}')).to be(false)
+              expect(matches.(excluding, '{"role":"guest"}')).to be(true)
+              expect(matches.(array_including, '["admin","a"]')).to be(true)
+              expect(matches.(array_including, '["guest"]')).to be(false)
+              expect(matches.(array_excluding, '["admin"]')).to be(false)
+              expect(matches.(array_excluding, '["guest"]')).to be(true)
+              expect(matches.(nested, '[{"role":"admin"}]')).to be(true)
+            end
+
             it "should not match if the request body has a different top level array" do
               expect(WebMock::RequestPattern.new(:post, 'www.example.com', body: ["a", "b"])).
                 not_to match(WebMock::RequestSignature.new(:post, "www.example.com",
