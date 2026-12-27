@@ -279,6 +279,13 @@ describe WebMock::Response do
       expect(response.body).to eq("hi")
     end
 
+    it "raises for a broken final response after an interim one, as without it" do
+      raw = "HTTP/1.1 200 OK\r\nbroken header\r\n\r\n"
+      expect { WebMock::Response.new(raw) }.to raise_error(Net::HTTPBadResponse, /wrong header line/)
+      expect { WebMock::Response.new("HTTP/1.1 100 Continue\r\n\r\n#{raw}") }.
+        to raise_error(Net::HTTPBadResponse, /wrong header line/)
+    end
+
     it "keeps an informational response when no other response follows" do
       expect(WebMock::Response.new("HTTP/1.1 100 Continue\r\n\r\n").status).to eq([100, "Continue"])
       expect(WebMock::Response.new("HTTP/1.1 101 Switching Protocols\r\n\r\nHTTP/1.1 200 OK\r\n\r\n").status).

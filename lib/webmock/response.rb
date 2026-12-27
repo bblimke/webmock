@@ -202,15 +202,13 @@ module WebMock
 
     def read_raw_response(io)
       socket = ::Net::BufferedIO.new(io)
-      response = read_raw_status_and_headers(socket)
+      response = read_raw_status_and_headers(socket, socket.readuntil("\n"))
       # curl also writes the interim responses, such as 100 Continue, that
       # come before the final one. 101 Switching Protocols is a final one.
       while response.is_a?(::Net::HTTPInformation) && response.code != "101"
-        begin
-          response = read_raw_status_and_headers(socket)
-        rescue EOFError, ::Net::HTTPBadResponse
-          break # nothing else was recorded
-        end
+        status_line = socket.readuntil("\n", true)
+        break if status_line.empty? # nothing else was recorded
+        response = read_raw_status_and_headers(socket, status_line)
       end
       transfer_encoding = response.delete('transfer-encoding') #chunks were already read by curl
       response.reading_body(socket, true) {}
@@ -230,8 +228,8 @@ module WebMock
       socket.close
     end
 
-    def read_raw_status_and_headers(socket)
-      status_line = socket.readuntil("\n").sub(%r{\AHTTP/([23]) }, 'HTTP/\1.0 ')
+    def read_raw_status_and_headers(socket, status_line)
+      status_line = status_line.sub(%r{\AHTTP/([23]) }, 'HTTP/\1.0 ')
       response = ::Net::HTTPResponse.read_new(::Net::BufferedIO.new(StringIO.new(status_line + "\r\n")))
       ::Net::HTTPResponse.send(:each_response_header, socket) { |key, value| response.add_field(key, value) }
       response
