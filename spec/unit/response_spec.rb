@@ -279,6 +279,13 @@ describe WebMock::Response do
       expect(response.body).to eq("hi")
     end
 
+    it "skips an interim response with an HTTP/2 status line" do
+      response = WebMock::Response.new("HTTP/2 103 \r\nlink: </a.css>\r\n\r\nHTTP/2 200 \r\ncontent-length: 5\r\n\r\nhello")
+      expect(response.status).to eq([200, ""])
+      expect(response.headers).to eq("Content-Length" => "5")
+      expect(response.body).to eq("hello")
+    end
+
     it "raises for a broken final response after an interim one, as without it" do
       raw = "HTTP/1.1 200 OK\r\nbroken header\r\n\r\n"
       expect { WebMock::Response.new(raw) }.to raise_error(Net::HTTPBadResponse, /wrong header line/)
