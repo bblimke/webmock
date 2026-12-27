@@ -62,6 +62,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
 
     Thanks to [vikashagarwal](https://github.com/vikashagarwal) for the relative redirect fix.
 
+* Replay the final response when a curl recording starts with an informational response (#1174, #1175)
+
+    If a recording begins with `103 Early Hints` and ends with `200 OK`, WebMock now returns the 200 response and its body. Previously it returned an empty 103 response.
+
+    Thanks to [Eduardo Afonso](https://github.com/eduardo-afonsojr) for the fix and [Adam Beneš](https://github.com/jusbenny0) for the HTTP/2 regression spec.
+
 * Follow stubbed redirects in Patron (#1071, #1157)
 
     If your code calls `session.get("/old")` and your stub returns a 302 with `Location: /new`, Patron now requests `/new`. Previously WebMock returned the 302 immediately. Stub `/new` as well if your test checks the final response. To check the 302 itself, set `session.max_redirects = 0`.

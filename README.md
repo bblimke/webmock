@@ -1601,6 +1601,8 @@ People who submitted patches and new features or suggested improvements. Many th
 * Yegor Bugayenko
 * Todd Fisher
 * bdewater
+* Eduardo Afonso
+* Adam Beneš
 
 For a full list of contributors you can visit the
 [contributors](https://github.com/bblimke/webmock/contributors) page.
