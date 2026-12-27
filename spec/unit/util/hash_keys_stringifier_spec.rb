@@ -24,6 +24,12 @@ describe WebMock::Util::HashKeysStringifier do
     expect(WebMock::Util::HashKeysStringifier.stringify_keys!(hash, deep: true)).to eq(stringified)
   end
 
+  it "should stringify integer keys" do
+    hash = {1 => {2 => "a"}, "b" => [{3 => "c"}]}
+    expect(WebMock::Util::HashKeysStringifier.stringify_keys!(hash, deep: true)).
+      to eq("1" => {"2" => "a"}, "b" => [{"3" => "c"}])
+  end
+
   it "should keep a nested RSpec matcher without keys to change" do
     ids = [1]
     matcher = RSpec::Mocks::ArgumentMatchers::ArrayIncludingMatcher.new(ids)
