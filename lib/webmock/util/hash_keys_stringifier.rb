@@ -13,7 +13,7 @@ module WebMock
         when Hash
           Hash[
             *arg.map { |key, value|
-              k = key.is_a?(Symbol) ? key.to_s : key
+              k = key.is_a?(Symbol) || key.is_a?(Integer) ? key.to_s : key
               v = (options[:deep] ? stringify_keys!(value, options) : value)
               [k,v]
             }.inject([]) {|r,x| r + x}]
