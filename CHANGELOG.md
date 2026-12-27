@@ -12,6 +12,18 @@ Suppose your app requests `?sort=country&sort=name`, but your stub expects only 
 
 In 7.0, an exact match requires the same values in the same order. If your app should send both, write `with(query: "sort=country&sort=name")`. If it should send only one, keep the single-value stub and check why the app sent two.
 
+### Does your query contain an array of hashes, such as `items: [{id: "1"}, {id: "2"}]`?
+
+In 6.0, moving `page` before `items` in a stub could make it miss the same request. In 7.0, either order matches. The order of the items themselves still matters. If you have two stubs that differ only in where you wrote `page`, both can now match and the one you declared last supplies the response.
+
+### Do any stubs or assertions use uppercase letters in `HTTP://` or `HTTPS://`?
+
+In 6.0, `assert_not_requested(:get, "HTTPS://example.com/orders")` could pass even when your app requested `https://example.com/orders`. In 7.0, WebMock counts that request and the assertion fails. A stub written with uppercase letters can now answer the request too.
+
+### Does a stub pass a lambda to `to_return(exception: ...)`?
+
+In 6.0, WebMock ignored the lambda, so the caller could receive a successful response even when the stub was meant to raise. In 7.0, WebMock calls the lambda for each request. If your test expects success for some requests, return `nil` for those requests. The lambda receives the request as an argument, so use `->(_request) { ... }` if you don't need it.
+
 ### Do you pass arrays, `nil`, or nested hashes to the `httpclient` gem as query parameters?
 
 For example, HTTPClient can send `{"tag" => ["red", "blue"]}` as `?tag=red&tag=blue`. In 6.0, WebMock recorded that request as `?tag[]=red&tag[]=blue`, so a stub with brackets passed. In 7.0, WebMock records the URL HTTPClient actually sends. Update that stub to `with(query: "tag=red&tag=blue")`. If you pass `nil` or nested hashes, check the query string in the failure message when updating your stub.
@@ -44,6 +56,8 @@ In 6.0, two signatures could be equal when their method, URL, headers and body m
 
 By default, VCR uses the request URL to find a recording. For example, if your code sends `?sort=country&sort=name` but the cassette contains only `?sort=name`, re-record that cassette. Also check cassettes for the HTTPClient query changes above.
 
+If a query includes an array of hashes such as `items[][id]=1&items[][id]=2`, WebMock may now record the other parameters in a different order. For example, a 6.0 cassette can have `f[z]=1&f[a]=2` where 7.0 records `f[a]=2&f[z]=1`. If replay fails because the stored URL differs only in this ordering, re-record that cassette. The same applies if you use Typhoeus with a form body given as a hash and VCR matches on the request body.
+
 If Patron follows a redirect, check that the cassette includes the destination too. When a matching recording is missing, replay can fail. With `:new_episodes`, VCR can send a real request and add it to the cassette.
 
 ## New features
@@ -55,6 +69,24 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Match HTTP and HTTPS URLs regardless of how the scheme is capitalized (#1169)
+
+    A stub for `HTTPS://example.com/orders` now matches `https://example.com/orders`. It still requires HTTPS.
+
+    Thanks to [eduardo-afonsojr](https://github.com/eduardo-afonsojr) for the fix.
+
+* Match query parameters in any key order when one contains an array of hashes (#1170)
+
+    A stub with `with(query: {page: "3", items: [{id: "1"}, {id: "2"}]})` now matches `?items[][id]=1&items[][id]=2&page=3`. Reversing the two IDs in the request makes the stub miss.
+
+    Thanks to [eduardo-afonsojr](https://github.com/eduardo-afonsojr) for the fix.
+
+* Raise the exception returned by a response lambda (#1171)
+
+    With `to_return(exception: ->(request) { IOError.new(request.body) })`, each request now raises an `IOError` with that request's body as its message. The lambda can also return an exception class, a string to raise as a `StandardError`, or `nil` to return the stubbed response.
+
+    Thanks to [eduardo-afonsojr](https://github.com/eduardo-afonsojr) for the fix.
 
 * Follow relative redirects in `Curl::Easy` (#1168)
 
