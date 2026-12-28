@@ -28,7 +28,11 @@ module WebMock
     def does_not_match?
       @times_executed =
       RequestRegistry.instance.times_executed(@request_pattern)
-      if @expected_times_executed
+      if @at_least_times_executed
+        @times_executed < @at_least_times_executed
+      elsif @at_most_times_executed
+        @times_executed > @at_most_times_executed
+      elsif @expected_times_executed
         @times_executed != @expected_times_executed
       else
         @times_executed == 0
