@@ -358,6 +358,20 @@ describe WebMock::RequestExecutionVerifier do
       expect(@verifier.does_not_match?).to be_truthy
     end
 
+    it "succeeds only if request was executed fewer times than the at least limit" do
+      allow(WebMock::RequestRegistry.instance).
+        to receive(:times_executed).with(@request_pattern).and_return(0, 1, 2, 3)
+      @verifier.at_least_times_executed = 2
+      expect(Array.new(4) { @verifier.does_not_match? }).to eq([true, true, false, false])
+    end
+
+    it "succeeds only if request was executed more times than the at most limit" do
+      allow(WebMock::RequestRegistry.instance).
+        to receive(:times_executed).with(@request_pattern).and_return(0, 1, 2, 3)
+      @verifier.at_most_times_executed = 2
+      expect(Array.new(4) { @verifier.does_not_match? }).to eq([false, false, false, true])
+    end
+
   end
 
 end
