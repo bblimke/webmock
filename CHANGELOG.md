@@ -16,6 +16,10 @@ In 7.0, an exact match requires the same values in the same order. If your app s
 
 In 6.0, moving `page` before `items` in a stub could make it miss the same request. In 7.0, either order matches. The order of the items themselves still matters. If you have two stubs that differ only in where you wrote `page`, both can now match and the one you declared last supplies the response.
 
+### Do you use `at_most_times` or `at_least_times` in a negative request assertion?
+
+In 6.0, `expect(a_request(:get, url)).not_to have_been_made.at_most_times(1)` passed when your app made zero matching requests. In 7.0 it passes only when your app makes two or more. If you meant “my app should never call this URL,” drop the count and use `expect(a_request(:get, url)).not_to have_been_made`.
+
 ### Do any stubs or assertions use uppercase letters in `HTTP://` or `HTTPS://`?
 
 In 6.0, `assert_not_requested(:get, "HTTPS://example.com/orders")` could pass even when your app requested `https://example.com/orders`. In 7.0, WebMock counts that request and the assertion fails. A stub written with uppercase letters can now answer the request too.
@@ -79,6 +83,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Respect minimum and maximum counts in negative request assertions (#1177)
+
+    For example, `assert_not_requested(:get, url, at_least_times: 3)` now passes after one or two matching requests and fails on the third. Previously it failed on the first request. The same fix applies to RSpec's negated request matchers.
+
+    Thanks to [Eduardo Afonso](https://github.com/eduardo-afonsojr) for the fix.
 
 * Match integer keys in body and query hashes (#1172)
 
