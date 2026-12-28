@@ -17,6 +17,13 @@ describe WebMock::RequestSignature do
       expect(signature.uri).to eq(uri)
     end
 
+    it "drops the fragment from an Addressable URI without mutating it" do
+      uri = Addressable::URI.parse("http://www.example.com/foo#section")
+      signature = WebMock::RequestSignature.new(:get, uri)
+      expect(signature.uri.to_s).to eq("http://www.example.com/foo")
+      expect(uri.fragment).to eq("section")
+    end
+
     it "assigns normalized headers" do
       allow(WebMock::Util::Headers).to receive(:normalize_headers).with({'A' => 'a'}.freeze).and_return('B' => 'b')
       expect(
