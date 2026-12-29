@@ -14,12 +14,27 @@ module WebMock
         return nil unless headers
 
         headers.each_with_object({}) do |(name, value), new_headers|
-          new_headers[normalize_name(name)] =
+          normalized_name = normalize_name(name)
+          normalized_value =
             case value
             when Regexp then value
             when Array then (value.size == 1) ? value.first.to_s : value.map(&:to_s).sort
             else value.to_s
             end
+          # The same header can arrive under different spellings, such as
+          # "Accept" from the user and "accept" added by a library. Those are
+          # repeated field lines of one header, so keep every value instead
+          # of letting the last spelling overwrite the earlier ones.
+          if normalized_value == []
+            # An empty array clears values given under an earlier spelling.
+            new_headers[normalized_name] = []
+          elsif new_headers.key?(normalized_name) &&
+             !normalized_value.is_a?(Regexp) && !new_headers[normalized_name].is_a?(Regexp)
+            new_headers[normalized_name] =
+              (Array(new_headers[normalized_name]) + Array(normalized_value)).sort
+          else
+            new_headers[normalized_name] = normalized_value
+          end
         end
       end
 
@@ -35,9 +50,9 @@ module WebMock
 
         ordered = {}
         headers.each do |name, values|
-          next unless values.is_a?(Array)
           name = normalize_name(name)
-          ordered[name] = values.map(&:to_s) if ORDERED_RESPONSE_HEADERS.include?(name) && normalized[name].is_a?(Array)
+          next unless ORDERED_RESPONSE_HEADERS.include?(name) && normalized[name].is_a?(Array)
+          ordered[name] = values == [] ? [] : (ordered[name] || []) + Array(values).map(&:to_s)
         end
         normalized.merge(ordered)
       end

@@ -14,6 +14,20 @@ describe WebMock::Util::Headers do
       to eq("Set_Cookie" => "literal", "Set-Cookie" => ["z=1", "a=2"])
   end
 
+  it "keeps values of the same header given under different spellings" do
+    headers = {"Accept" => "text/html", "accept" => "application/json"}
+    expect(described_class.normalize_headers(headers)).
+      to eq("Accept" => ["application/json", "text/html"])
+    expect(described_class.normalize_headers({"X-Foo" => ["a"], "x-foo" => "b"})).
+      to eq("X-Foo" => ["a", "b"])
+  end
+
+  it "keeps response cookie order across different spellings" do
+    headers = {"Set-Cookie" => ["z=1"], "set-cookie" => "a=2"}
+    expect(described_class.normalize_response_headers(headers)).
+      to eq("Set-Cookie" => ["z=1", "a=2"])
+  end
+
   describe "sorted_headers_string" do
 
     it "should return nice string for hash with string values" do
