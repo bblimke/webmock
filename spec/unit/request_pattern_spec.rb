@@ -1271,6 +1271,13 @@ describe WebMock::RequestPattern do
                 headers: {content_type: 'Application/X-WWW-Form-Urlencoded'}, body: 'a=1'))
           end
 
+          it "should match non string values in hash_including and hash_excluding" do
+            request = WebMock::RequestSignature.new(:post, "www.example.com",
+              headers: {content_type: 'application/x-www-form-urlencoded'}, body: 'a=1&b=true')
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: WebMock::API.hash_including(a: 1, b: true))).to match(request)
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: WebMock::API.hash_excluding(a: 1))).not_to match(request)
+          end
+
           it "should match when hash contains regex values" do
             expect(WebMock::RequestPattern.new(:post, "www.example.com", body: {a: /^\w{5}$/, b: {c: /^\d{3}$/}})).
               to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'a=abcde&b[c]=123'))
