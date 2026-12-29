@@ -20,8 +20,8 @@ class WebMock::Util::ValuesStringifier
     end
   end
 
-  # Like stringify_values, for query patterns: also converts the values of
-  # nested hash_including and hash_excluding matchers. Strings are kept as
+  # For queries and URL-encoded forms, also convert values inside nested
+  # hash_including and hash_excluding matchers. Strings are kept as
   # given, so a String subclass keeps its own ===.
   def self.stringify_query_values(value)
     case value

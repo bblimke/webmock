@@ -1278,6 +1278,30 @@ describe WebMock::RequestPattern do
             expect(WebMock::RequestPattern.new(:post, "www.example.com", body: WebMock::API.hash_excluding(a: 1))).not_to match(request)
           end
 
+          it "compares numbers and booleans inside nested form matchers as strings" do
+            request = WebMock::RequestSignature.new(:post, "www.example.com",
+              headers: {content_type: 'application/x-www-form-urlencoded'}, body: 'item[id]=1&item[active]=true')
+            including = {item: hash_including(id: 1, active: true)}
+            excluding = {item: hash_excluding(id: 1)}
+
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: including)).to match(request)
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: excluding)).not_to match(request)
+          end
+
+          it "matches a form field inside a hash matcher in an array" do
+            request = WebMock::RequestSignature.new(:post, "www.example.com",
+              headers: {content_type: 'application/x-www-form-urlencoded'}, body: 'items[][id]=1&items[][id]=2')
+            items = [WebMock::API.hash_including(id: 1), WebMock::API.hash_excluding(id: 1)]
+            expect(WebMock::RequestPattern.new(:post, "www.example.com", body: {items: items})).to match(request)
+          end
+
+          it "keeps the original types when a form matcher is reused for JSON" do
+            pattern = WebMock::BodyPattern.new({item: hash_including(id: 1)})
+            expect(pattern.matches?('item[id]=1', 'application/x-www-form-urlencoded')).to be true
+            expect(pattern.matches?('{"item":{"id":1}}', 'application/json')).to be true
+            expect(pattern.matches?('{"item":{"id":"1"}}', 'application/json')).to be false
+          end
+
           it "should match when hash contains regex values" do
             expect(WebMock::RequestPattern.new(:post, "www.example.com", body: {a: /^\w{5}$/, b: {c: /^\d{3}$/}})).
               to match(WebMock::RequestSignature.new(:post, "www.example.com", body: 'a=abcde&b[c]=123'))

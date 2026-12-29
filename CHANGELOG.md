@@ -38,6 +38,10 @@ A stub with `with(query: hash_excluding(status: "paid"))` now matches `/orders`.
 
 There is a second case if the request repeats the parameter. For `?status=open&status=paid`, WebMock used to see just `"paid"`, so the stub rejected the request. In 7.0 it compares the full sequence of values. That sequence is different from the single value `"paid"`, so the stub matches. An assertion with the same matcher counts that request too.
 
+### Do you use numbers or booleans in `hash_including` or `hash_excluding` for form bodies?
+
+In 6.0, a stub with `with(body: hash_excluding(page: 2))` could answer a request that sent `page=2`. WebMock compared the number `2` with the form value `"2"` and treated them as different. In 7.0 that stub rejects the request. If you want the stub to answer requests for page 2, use `with(body: hash_including(page: 2))`.
+
 ### Do your body or query matchers use integer keys or symbol values?
 
 Suppose your stub uses `with(body: hash_excluding(status: :active))` and your app sends the JSON body `{"status":"active"}`. In 6.0 the stub could answer that request because WebMock treated `:active` and `"active"` as different values. In 7.0 the stub rejects it. If the test needs a response for active users too, give that case its own stub.
@@ -83,6 +87,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Match numbers and booleans in form bodies with `hash_including` and `hash_excluding` (#1179)
+
+    WebMock now compares these values as strings in URL-encoded forms, including inside nested hashes and arrays. For example, `with(body: {item: hash_including(id: 1, active: true)})` matches `item[id]=1&item[active]=true`. For JSON bodies, WebMock still distinguishes `1` from `"1"`.
+
+    Thanks to [EZA2405](https://github.com/EZA2405) for the fix.
 
 * Respect minimum and maximum counts in negative request assertions (#1177)
 
@@ -173,10 +183,6 @@ If Patron follows a redirect, check that the cassette includes the destination t
     On HTTPClient versions that expand arrays, `{"tag" => ["red"]}` gives `?tag=red`. A `nil` value gives `?tag=`. If you pass a nested hash as a value, HTTPClient sends its Ruby string representation as one parameter. WebMock now matches that value too.
 
 ## Bug fixes
-
-* Match non-String values in `hash_including` and `hash_excluding` body patterns for form requests
-
-    `with(body: {a: 1})` matched the form body `a=1`, but `with(body: hash_including(a: 1))` did not, and `hash_excluding(a: 1)` still matched it.
 
 * Accept query parameters with an empty name (#1176)
 

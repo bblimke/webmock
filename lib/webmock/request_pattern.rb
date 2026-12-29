@@ -560,10 +560,7 @@ module WebMock
       elsif (@pattern).is_a?(Array)
         matching_body_array?(body_as_hash(body, content_type), @pattern, content_type)
       elsif (@pattern).is_a?(WebMock::Matchers::HashArgumentMatcher)
-        pattern = @pattern
-        # Form values are Strings, so compare them as an exact hash does.
-        pattern = WebMock::Util::ValuesStringifier.stringify_query_values(pattern) if WebMock::Util::ContentType.url_encoded?(content_type)
-        pattern == body_as_hash(body, content_type)
+        matching_values(body_as_hash(body, content_type), @pattern, content_type)
       else
         empty_string?(@pattern) && empty_string?(body) ||
           @pattern == body ||
@@ -679,7 +676,7 @@ module WebMock
       return matching_body_hashes?(actual, expected, content_type) if actual.is_a?(Hash) && expected.is_a?(Hash)
       return matching_body_array?(actual, expected, content_type) if actual.is_a?(Array) && expected.is_a?(Array)
 
-      expected = WebMock::Util::ValuesStringifier.stringify_values(expected) if WebMock::Util::ContentType.url_encoded?(content_type)
+      expected = WebMock::Util::ValuesStringifier.stringify_query_values(expected) if WebMock::Util::ContentType.url_encoded?(content_type)
       expected === actual
     end
 
