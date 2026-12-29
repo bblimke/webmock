@@ -20,6 +20,12 @@ In 6.0, moving `page` before `items` in a stub could make it miss the same reque
 
 In 6.0, `expect(a_request(:get, url)).not_to have_been_made.at_most_times(1)` passed when your app made zero matching requests. In 7.0 it passes only when your app makes two or more. If you meant “my app should never call this URL,” drop the count and use `expect(a_request(:get, url)).not_to have_been_made`.
 
+### Do your tests use URLs with a fragment, such as `/docs#install`?
+
+In 6.0, some HTTP clients let you stub `/docs#install` and `/docs#usage` separately. In 7.0, WebMock treats both as requests for `/docs`. If you keep both stubs, the one you declared last answers both requests. An assertion for either URL counts both requests. Use one stub for `/docs` and check the fragment separately where your app builds the link.
+
+Check regular expressions and lambdas in stubs and in `allow:` and `disallow:` rules too. They now see the URL without the fragment. For example, `disallow: /docs#install/` can let a real request through. To block requests to that page, match `/docs` without the fragment.
+
 ### Do any stubs or assertions use uppercase letters in `HTTP://` or `HTTPS://`?
 
 In 6.0, `assert_not_requested(:get, "HTTPS://example.com/orders")` could pass even when your app requested `https://example.com/orders`. In 7.0, WebMock counts that request and the assertion fails. A stub written with uppercase letters can now answer the request too.
@@ -74,6 +80,8 @@ In 6.0, two signatures could be equal when their method, URL, headers and body m
 
 By default, VCR uses the request URL to find a recording. For example, if your code sends `?sort=country&sort=name` but the cassette contains only `?sort=name`, re-record that cassette. Also check cassettes for the HTTPClient query changes above.
 
+If a cassette recorded a request to `https://example.com/docs#install`, WebMock now reports `https://example.com/docs` to VCR. Remove `#install` from the recorded request URI or re-record the cassette.
+
 If a query includes an array of hashes such as `items[][id]=1&items[][id]=2`, WebMock may now record the other parameters in a different order. For example, a 6.0 cassette can have `f[z]=1&f[a]=2` where 7.0 records `f[a]=2&f[z]=1`. If replay fails because the stored URL differs only in this ordering, re-record that cassette. The same applies if you use Typhoeus with a form body given as a hash and VCR matches on the request body.
 
 If Patron follows a redirect, check that the cassette includes the destination too. When a matching recording is missing, replay can fail. With `:new_episodes`, VCR can send a real request and add it to the cassette.
@@ -87,6 +95,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Ignore URL fragments when matching and counting requests (#1178)
+
+    HTTP clients leave the fragment out of the request they send to the server. WebMock now matches a stub for `https://example.com/docs#install` with a request for `https://example.com/docs` across HTTP clients. This also works with `Addressable::Template`. An encoded `%23` in the path or query still matters when matching.
+
+    Thanks to [baimocn](https://github.com/baimocn) for the fix.
 
 * Match numbers and booleans in form bodies with `hash_including` and `hash_excluding` (#1179)
 
