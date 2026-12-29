@@ -44,6 +44,11 @@ describe WebMock::Util::QueryMapper do
       expect(hsh['one']).to eq(%w(foo bar))
     end
 
+    it 'decodes + as a space in keys as well as values' do
+      expect(subject.query_to_values('a+b=c+d')).to eq({'a b' => 'c d'})
+      expect(subject.query_to_values('a%2Bb=c%2Bd')).to eq({'a+b' => 'c+d'})
+    end
+
     it 'should parse string queries' do
       # {"one" => "two", "three" => "four"}
       query = 'one=two&three=four'

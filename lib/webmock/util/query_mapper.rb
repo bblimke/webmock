@@ -80,7 +80,7 @@ module WebMock::Util
       def collect_query_parts(query)
         query.split('&').reject(&:empty?).map do |pair|
           key, value = pair.split('=', 2)
-          key = utf8_or_binary(Addressable::URI.unencode_component(key))
+          key = utf8_or_binary(Addressable::URI.unencode_component(key.tr('+', ' ')))
           value = Addressable::URI.unencode_component(value.tr('+', ' ')) unless value.nil?
           [key, value]
         end
