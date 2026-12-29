@@ -174,6 +174,10 @@ If Patron follows a redirect, check that the cassette includes the destination t
 
 ## Bug fixes
 
+* Match non-String values in `hash_including` and `hash_excluding` body patterns for form requests
+
+    `with(body: {a: 1})` matched the form body `a=1`, but `with(body: hash_including(a: 1))` did not, and `hash_excluding(a: 1)` still matched it.
+
 * Accept query parameters with an empty name (#1176)
 
     A request to `/search?q=a&=b` used to raise an error before WebMock could check its stubs. WebMock now reads `=b` as a parameter with the name `""` and the value `"b"`. A stub for that URL still requires both parameters.
