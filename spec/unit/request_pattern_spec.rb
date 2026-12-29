@@ -192,6 +192,28 @@ describe WebMock::RequestPattern do
         to match(WebMock::RequestSignature.new(:get, "www.example.com"))
     end
 
+    it "should match if Addressable::Template pattern has a literal fragment and request uri has the same fragment" do
+      expect(WebMock::RequestPattern.new(:get, Addressable::Template.new("http://example.com/{id}#section"))).
+        to match(WebMock::RequestSignature.new(:get, "http://example.com/123#section"))
+    end
+
+    it "should match if Addressable::Template pattern has a literal fragment and request uri has no fragment" do
+      expect(WebMock::RequestPattern.new(:get, Addressable::Template.new("http://example.com/{id}#section"))).
+        to match(WebMock::RequestSignature.new(:get, "http://example.com/123"))
+    end
+
+    it "should match if Addressable::Template pattern has a fragment expression and request uri has no fragment" do
+      expect(WebMock::RequestPattern.new(:get, Addressable::Template.new("http://example.com/{id}{#fragment}"))).
+        to match(WebMock::RequestSignature.new(:get, "http://example.com/123"))
+    end
+
+    it "should preserve an encoded %23 in the path and query of an Addressable::Template pattern" do
+      expect(WebMock::RequestPattern.new(:get, Addressable::Template.new("http://example.com/a%23b?q=c%23d"))).
+        to match(WebMock::RequestSignature.new(:get, "http://example.com/a%23b?q=c%23d"))
+      expect(WebMock::RequestPattern.new(:get, Addressable::Template.new("http://example.com/a%23b"))).
+        not_to match(WebMock::RequestSignature.new(:get, "http://example.com/a"))
+    end
+
     it "should match if uri Addressable::Template pattern matches request uri without TLD" do
       expect(WebMock::RequestPattern.new(:get, Addressable::Template.new("localhost"))).
         to match(WebMock::RequestSignature.new(:get, "localhost"))
