@@ -958,6 +958,14 @@ describe WebMock::RequestPattern do
           expect(pattern).not_to match(signature.call("a[]=2&a[]=1&a[]=1&b=x"))
         end
 
+        it "distinguishes spaces from literal plus signs in nested names with hash_excluding" do
+          pattern = WebMock::RequestPattern.new(:get, "www.example.com",
+            query: hash_excluding("user" => {"first name" => "Sam"}))
+
+          expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?user[first+name]=Sam"))
+          expect(pattern).to match(WebMock::RequestSignature.new(:get, "www.example.com/?user[first%2Bname]=Sam"))
+        end
+
         it "matches UTF-8 and binary parameter names in the same query" do
           request = WebMock::RequestSignature.new(:get, "www.example.com/?pr%C3%A9nom=Zo%C3%A9&%FF=1")
           pattern = WebMock::RequestPattern.new(:get, "www.example.com",

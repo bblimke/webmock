@@ -12,6 +12,14 @@ Suppose your app requests `?sort=country&sort=name`, but your stub expects only 
 
 In 7.0, an exact match requires the same values in the same order. If your app should send both, write `with(query: "sort=country&sort=name")`. If it should send only one, keep the single-value stub and check why the app sent two.
 
+### Do your query or form field names contain a space or a plus sign?
+
+If your app sends `?first+name=Sam`, WebMock 6.0 looked for a field named `"first+name"`. In 7.0, both `first+name` and `first%20name` mean `"first name"`. Use `with(query: {"first name" => "Sam"})` for that request. The same rule applies to URL-encoded form bodies.
+
+If the field name really is `"first+name"`, keep the plus sign in the Ruby hash and make sure your app sends `first%2Bname=Sam`. In regular expressions and URI templates, use `%20` for a space and `%2B` for a literal plus.
+
+Check any `allow:` and `disallow:` rules that match these URLs. For example, a rule blocking `https://example.com/?first%2Bname=Sam` no longer blocks `https://example.com/?first+name=Sam`.
+
 ### Does your query contain an array of hashes, such as `items: [{id: "1"}, {id: "2"}]`?
 
 In 6.0, moving `page` before `items` in a stub could make it miss the same request. In 7.0, either order matches. The order of the items themselves still matters. If you have two stubs that differ only in where you wrote `page`, both can now match and the one you declared last supplies the response.
@@ -80,6 +88,8 @@ In 6.0, two signatures could be equal when their method, URL, headers and body m
 
 By default, VCR uses the request URL to find a recording. For example, if your code sends `?sort=country&sort=name` but the cassette contains only `?sort=name`, re-record that cassette. Also check cassettes for the HTTPClient query changes above.
 
+If your app sent `?first+name=Sam`, WebMock 6.0 recorded `?first%2Bname=Sam`. In 7.0 that recording matches a literal plus sign. Re-record the cassette if the field name contains a space.
+
 If a cassette recorded a request to `https://example.com/docs#install`, WebMock now reports `https://example.com/docs` to VCR. Remove `#install` from the recorded request URI or re-record the cassette.
 
 If a query includes an array of hashes such as `items[][id]=1&items[][id]=2`, WebMock may now record the other parameters in a different order. For example, a 6.0 cassette can have `f[z]=1&f[a]=2` where 7.0 records `f[a]=2&f[z]=1`. If replay fails because the stored URL differs only in this ordering, re-record that cassette. The same applies if you use Typhoeus with a form body given as a hash and VCR matches on the request body.
@@ -95,6 +105,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Decode `+` as a space in query parameter names and URL-encoded form field names (#1180)
+
+    WebMock already treated `+` as a space in values. It now does the same for names, so `first+name=Sam+Lee` matches `{"first name" => "Sam Lee"}`. A `+` in the URL path still means a literal plus.
+
+    Thanks to [baimocn](https://github.com/baimocn) for the fix.
 
 * Ignore URL fragments when matching and counting requests (#1178)
 

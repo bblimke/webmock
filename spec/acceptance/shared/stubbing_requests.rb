@@ -42,6 +42,16 @@ shared_examples_for "stubbing requests" do |*adapter_info|
     end
 
     describe "based on query params" do
+      it "distinguishes spaces from literal plus signs in query parameter names" do
+        url = "http://www.example.com/"
+        stub_request(:get, "#{url}?a%2Bb=1").to_return(body: "plus")
+        stub_request(:get, "#{url}?a+b=1").to_return(body: "space")
+
+        expect(http_request(:get, "#{url}?a+b=1").body).to eq("space")
+        expect(http_request(:get, "#{url}?a%20b=1").body).to eq("space")
+        expect(http_request(:get, "#{url}?a%2Bb=1").body).to eq("plus")
+      end
+
       it "should return stubbed response when stub declares query params as a hash" do
         stub_request(:get, "www.example.com").with(query: {"a" => ["b x", "c d"]}).to_return(body: "abc")
         expect(http_request(:get, "http://www.example.com/?a[]=b+x&a[]=c%20d").body).to eq("abc")
@@ -194,6 +204,16 @@ shared_examples_for "stubbing requests" do |*adapter_info|
           end
 
           describe "for request with form url encoded body and content type" do
+            it "distinguishes spaces from literal plus signs in form field names" do
+              fields = {"a b" => "space", "a+b" => "plus"}
+              stub_request(:post, "www.example.com").with(body: fields).to_return(body: "matched")
+
+              response = http_request(:post, "http://www.example.com/",
+                headers: {"Content-Type" => "application/x-www-form-urlencoded"},
+                body: URI.encode_www_form(fields))
+              expect(response.body).to eq("matched")
+            end
+
             it "should match if stubbed request body hash has string values matching string values in request body" do
               WebMock.reset!
               stub_request(:post, "www.example.com").with(body: {"foo" => '1'})
