@@ -9,7 +9,14 @@ module WebMock
 
     def initialize(method, uri, options = {})
       self.method = method
-      self.uri = uri.is_a?(Addressable::URI) ? uri : WebMock::Util::URI.normalize_uri(uri)
+      self.uri = if uri.is_a?(Addressable::URI)
+                   # Some adapters report the effective URL with its
+                   # fragment, which is not part of the request. Drop it
+                   # without mutating the caller's URI.
+                   uri.fragment ? uri.dup.tap { |copy| copy.fragment = nil } : uri
+                 else
+                   WebMock::Util::URI.normalize_uri(uri)
+                 end
       @serialized_body = options[:serialized_body]
       @multipart_form_content_type = options[:multipart_form_content_type]&.freeze
       assign_options(options)

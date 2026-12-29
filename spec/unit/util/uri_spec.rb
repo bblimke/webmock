@@ -335,6 +335,18 @@ describe WebMock::Util::URI do
     end
   end
 
+  describe "normalizing fragments" do
+    it "drops the fragment, which is never sent in an HTTP request" do
+      expect(WebMock::Util::URI.normalize_uri("http://example.com/foo?a=b#section").to_s)
+        .to eq("http://example.com:80/foo?a=b")
+    end
+
+    it "drops an empty fragment" do
+      expect(WebMock::Util::URI.normalize_uri("http://example.com/foo#").to_s)
+        .to eq("http://example.com:80/foo")
+    end
+  end
+
   describe "stripping default port" do
 
     it "should strip_default_port_from_uri strips 80 from http with path" do

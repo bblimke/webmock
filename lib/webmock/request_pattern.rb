@@ -392,11 +392,12 @@ module WebMock
     end
 
     def matches_with_variations?(uri)
+      pattern = without_literal_fragment(@pattern.pattern)
       template =
         begin
-          Addressable::Template.new(WebMock::Util::URI.heuristic_parse(@pattern.pattern))
+          Addressable::Template.new(WebMock::Util::URI.heuristic_parse(pattern))
         rescue Addressable::URI::InvalidURIError
-          Addressable::Template.new(@pattern.pattern)
+          Addressable::Template.new(pattern)
         end
       variations = WebMock::Util::URI.variations_of_uri_as_strings(uri)
       # Normalized URIs decode reserved characters such as ":", "/" and "=" in
@@ -427,6 +428,24 @@ module WebMock
           )
         }.join("=")
       }.join("&")
+    end
+
+    # A fragment is never sent in an HTTP request and is dropped from
+    # request URIs, so a literal fragment in a template can never match
+    # and is dropped too. A `{#fragment}` expression is kept: it still
+    # matches a URI without a fragment. An encoded `%23` is not a `#`
+    # and is preserved.
+    def without_literal_fragment(pattern)
+      depth = 0
+      pattern.each_char.with_index do |char, index|
+        case char
+        when "{" then depth += 1
+        when "}" then depth -= 1 if depth.positive?
+        when "#"
+          return pattern[0...index] if depth.zero?
+        end
+      end
+      pattern
     end
 
     def template_matches_uri?(template, uri)
