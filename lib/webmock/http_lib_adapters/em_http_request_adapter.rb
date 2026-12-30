@@ -70,16 +70,17 @@ if defined?(EventMachine::HttpClient)
         end
       end
 
-      def redirect(client, new_location)
-        if client.req.keepalive && @stubbed_connection
+      # em-http-request 1.0.x sets the new URI on the client itself, passes only
+      # the client, and always waits for the connection to close.
+      def redirect(client, *location)
+        if location.any? && client.req.keepalive && @stubbed_connection
           old_location = client.req.uri
-          resolved = client.req.set_uri(new_location)
+          resolved = client.req.set_uri(*location)
 
           if old_location.origin != resolved.origin
             conn = HttpConnection.new
             client.conn = conn
-            conn.connopts = @connopts
-            conn.connopts.https = resolved.scheme == "https"
+            conn.connopts = connection_options_for(resolved)
             conn.uri = client.req.uri
             conn.activate_connection(client)
           elsif client.stubbed_webmock_response
@@ -163,13 +164,10 @@ if defined?(EventMachine::HttpClient)
       end
 
       def connect_real_for_redirect(client)
-        host = @connopts.proxy ? @connopts.host : client.req.host
-        port = @connopts.proxy ? @connopts.port : client.req.port
-        @connopts.https = client.req.ssl?
-        @connopts.tls[:sni_hostname] = client.req.host
+        @connopts = connection_options_for(client.req.uri)
 
         EventMachine.bind_connect(@connopts.bind, @connopts.bind_port,
-                                  host, port,
+                                  @connopts.host, @connopts.port,
                                   HttpStubConnection) do |conn|
           @stubbed_connection = false
           @deferred = false
@@ -182,6 +180,20 @@ if defined?(EventMachine::HttpClient)
         @conn.callback { client.connection_completed }
       rescue EventMachine::ConnectionError => e
         @clients.pop.close(e.message)
+      end
+
+      # The host, port and TLS settings of the options come from the URI, and
+      # not every em-http-request version has setters for them.
+      def connection_options_for(uri)
+        options = {
+          connect_timeout: @connopts.connect_timeout,
+          inactivity_timeout: @connopts.inactivity_timeout,
+          tls: @connopts.tls.dup,
+          proxy: @connopts.proxy
+        }
+        options[:bind] = {host: @connopts.bind, port: @connopts.bind_port} if @connopts.bind
+
+        HttpConnectionOptions.new(uri.dup, options)
       end
 
       def reconnect_for_redirect(client)

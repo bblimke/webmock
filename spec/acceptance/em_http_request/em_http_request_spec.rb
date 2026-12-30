@@ -105,6 +105,35 @@ unless RUBY_PLATFORM =~ /java/
           expect(WebMock).to have_requested(:get, "http://127.0.0.1:#{destination_port}/next").
             with(headers: {"Host" => "127.0.0.1:#{destination_port}", "Cookie" => "sid=abc"})
         end
+
+        # em-http-request 1.0.x calls redirect(client) after setting the new URI.
+        it "follows a real redirect when em-http-request passes only the client" do
+          original = WebMock::HttpLibAdapters::EmHttpRequestAdapter::OriginalHttpConnection
+          original_redirect = original.instance_method(:redirect)
+          original.send(:define_method, :redirect) { |client| @pending.push(client) }
+
+          response = nil
+          destination_requests = capture_requests(response: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok") do |destination|
+            redirect = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:#{destination}/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            capture_requests(response: redirect) do |origin|
+              EM.run do
+                connection = EM::HttpRequest.new("http://127.0.0.1:#{origin}/start")
+                connection.define_singleton_method(:redirect) do |client, *location|
+                  client.req.set_uri(*location) if location.any?
+                  super(client)
+                end
+                request = connection.get(redirects: 1)
+                request.callback { response = request.response; EM.stop }
+                request.errback { response = request.error; EM.stop }
+              end
+            end
+          end
+
+          expect(response).to eq("ok")
+          expect(destination_requests.first.first).to start_with("GET /next HTTP/1.1\r\n")
+        ensure
+          original.send(:define_method, :redirect, original_redirect)
+        end
       end
 
       describe "following stubbed redirects" do
@@ -357,6 +386,28 @@ unless RUBY_PLATFORM =~ /java/
             expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "real"]])
             expect(client.last_effective_url).to eq(Addressable::URI.parse("http://127.0.0.1:#{port}/real"))
             expect(thread.value).to include("GET /real HTTP/1.1")
+          end
+        end
+
+        [false, true].each do |keepalive|
+          it "sends a request redirected from a stub only to the destination server with keepalive: #{keepalive}" do
+            response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nreal"
+
+            with_single_request_server(response) do |origin, origin_thread|
+              with_single_request_server(response) do |destination, destination_thread|
+                WebMock.disable_net_connect!(allow: "127.0.0.1:#{destination}")
+                stub_request(:get, "http://127.0.0.1:#{origin}/old").
+                  to_return(status: 302, headers: {"Location" => "http://127.0.0.1:#{destination}/new"}, body: "")
+
+                client, events = perform("http://127.0.0.1:#{origin}/old", redirects: 1, keepalive: keepalive)
+
+                expect(events).to eq([[:headers, 302], [:headers, 200], [:callback, 200, "real"]])
+                expect(client.last_effective_url).to eq(Addressable::URI.parse("http://127.0.0.1:#{destination}/new"))
+                expect(origin_thread.join(0.1)).to be_nil, "the stubbed origin received a request"
+                expect(destination_thread.join(5)&.value).to start_with("GET /new HTTP/1.1\r\n")
+                expect(WebMock).to have_requested(:get, "http://127.0.0.1:#{destination}/new").once
+              end
+            end
           end
         end
 
