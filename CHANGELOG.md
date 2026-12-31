@@ -70,6 +70,10 @@ In 6.0, a stub looking for `{"prénom" => "Zoé"}` could miss a URL-encoded fiel
 
 If you used `with(body: {nil => "1"})` to match the form body `=1`, use `with(body: {"" => "1"})` in 7.0.
 
+### Do you pass a hash with string keys to `to_return_json`?
+
+If you load stub responses with `JSON.parse` or `YAML.load_file`, check any tests that expect a `null` body or missing headers. In 6.0, `to_return_json` ignored `"body"` and `"headers"`. In 7.0 it uses both. If you meant to return JSON `null`, use `to_return_json(body: nil)`.
+
 ### Do you stub redirects for `Curl::Easy`?
 
 If a stub for `http://example.com/old` returns `Location: /new` and your client follows redirects, stub `http://example.com/new` as the destination. WebMock 6.0 tried to request `http://new/` instead. To redirect to another host, give the full URL in `Location`. Curb treats `www.example.org/new` as a path on the current host.
@@ -109,6 +113,12 @@ If Patron follows a redirect, check that the cassette includes the destination t
     Thanks to [nialbima](https://github.com/nialbima) for the original patch.
 
 ## Fixes that can fail a spec
+
+* Accept string keys in `to_return_json` and `and_return_json` (#1182)
+
+    `to_return_json("body" => {id: 1}, "headers" => {"X-Page" => "2"})` now returns `{"id":1}` with the `X-Page` header. Previously it returned `null` and omitted the header.
+
+    Thanks to [Eduardo Afonso](https://github.com/eduardo-afonsojr) for the fix.
 
 * Decode `+` as a space in query parameter names and URL-encoded form field names (#1180)
 
