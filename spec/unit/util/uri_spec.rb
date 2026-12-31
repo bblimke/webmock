@@ -181,7 +181,7 @@ describe WebMock::Util::URI do
       uri = "https://~%8A:pass@www.example.com:9000/foo"
       variations = [
         "https://~%8A:pass@www.example.com:9000/foo",
-        "https://~\x8A:pass@www.example.com:9000/foo".force_encoding(Encoding::ASCII_8BIT)
+        "https://~\x8A:pass@www.example.com:9000/foo".b
       ]
 
       expect(WebMock::Util::URI.variations_of_uri_as_strings(uri)).to eq(variations)

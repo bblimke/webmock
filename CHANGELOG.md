@@ -98,6 +98,10 @@ If Patron follows a redirect, check that the cassette includes the destination t
 
 ## New features
 
+* Support Ruby 4.1
+
+    If you use Patron or em-http-request, see [the Ruby 4.1 setup notes](README.md#using-patron-or-em-http-request-on-ruby-41).
+
 * Match requests by the proxy configured on the HTTP client (#753, #1126)
 
     Use `with(proxy: "proxy.example.com:3128")` to check that your code sets a proxy, or `with(proxy: nil)` to check that it leaves the proxy unset. This works with Net::HTTP, Excon, Patron, Curb and Typhoeus. WebMock ignores proxies these clients read from the environment. A wrapper such as Faraday can read the environment itself and pass the proxy explicitly.

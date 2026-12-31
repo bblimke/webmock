@@ -77,7 +77,7 @@ describe "HTTP.rb" do
         .to_return(body: "Hello world! ")
       response = HTTP.get "http://example.com/foo"
 
-      buffer = ""
+      buffer = +""
       response.body.readpartial(1024, buffer)
 
       expect(buffer).to eq "Hello world! "
@@ -503,7 +503,7 @@ describe "HTTP.rb" do
     it "should allow streaming the response body" do
       response = HTTP.get("http://localhost:#{WebMockServer.instance.port}")
 
-      read_body = ""
+      read_body = +""
       response.body.each do |chunk|
         read_body << chunk
       end

@@ -43,7 +43,19 @@ Supported Ruby Interpreters
 * MRI 3.3
 * MRI 3.4
 * MRI 4.0
+* MRI 4.1
 * JRuby 9.4 or later
+
+### Using Patron or em-http-request on Ruby 4.1
+
+If you use Patron, upgrade to 0.14.0 or later.
+
+If you use em-http-request, its dependency EventMachine 1.2.7 won't compile on Ruby 4.1. Until EventMachine releases [the fix](https://github.com/eventmachine/eventmachine/commit/79f05e4c2853167c4f70fe39c1a9555ff04cf5f1), add this to your Gemfile.
+
+```ruby
+gem 'eventmachine', git: 'https://github.com/eventmachine/eventmachine.git',
+                    ref: '79f05e4c2853167c4f70fe39c1a9555ff04cf5f1'
+```
 
 ## Installation
 
