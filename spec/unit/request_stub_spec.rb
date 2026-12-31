@@ -125,6 +125,13 @@ describe WebMock::RequestStub do
       expect(@request_stub.response.status).to eq([500, ""])
     end
 
+    it "should accept string keys" do
+      @request_stub.to_return_json('body' => {abc: "def"}, 'headers' => {"A" => "a"}, 'status' => 500)
+      expect(@request_stub.response.body).to eq('{"abc":"def"}')
+      expect(@request_stub.response.headers).to eq({"A"=>"a", "Content-Type"=>"application/json"})
+      expect(@request_stub.response.status).to eq([500, ""])
+    end
+
     it "should json-ify an Array body" do
       @request_stub.to_return_json(body: [{abc: "def" }])
       expect(@request_stub.response.body).to eq('[{"abc":"def"}]')
