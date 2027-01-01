@@ -239,7 +239,6 @@ module WebMock::Util
           # is preserved instead of being sorted by value.
           new_query_values = new_query_values.each_with_index.sort_by { |(key, _), index| [key, index] }.map(&:first)
           end
-        end
 
         buffer = ''.dup
         new_query_values.each do |parent, value|
