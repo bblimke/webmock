@@ -226,7 +226,11 @@ module WebMock
               || query_params.is_a?(WebMock::Matchers::HashExcludingMatcher)
         # Query values are always strings, so expected values such as 1 or
         # true are compared as "1" and "true", in nested matchers too.
-        WebMock::Util::ValuesStringifier.stringify_query_values(query_params)
+        stringified = WebMock::Util::ValuesStringifier.stringify_query_values(query_params)
+        # A plain Hash may use the bracketed form a client sends, such as
+        # {"street[0]" => "foo", "street[1]" => "bar"}. Expand it the way
+        # the request query itself is parsed, so it matches that request.
+        stringified.is_a?(Hash) ? expand_bracketed_query_keys(stringified) : stringified
       elsif query_params.equal?(:any) \
               || query_params.is_a?(WebMock::Matchers::AnyArgMatcher) \
               || rSpecAnyArgMatcher?(query_params)
@@ -325,6 +329,62 @@ module WebMock
     # pass normalized URIs, but a signature can be given any URI.
     def sorted_query_values(values)
       values.is_a?(Array) ? WebMock::Util::URI.sort_query_values(values) : values
+end
+
+    def expand_bracketed_query_keys(hash)
+      notation = Config.instance.query_values_notation
+      return hash unless notation.nil? || notation == :subscript
+
+      bracketed, plain = hash.partition do |key, value|
+        key.is_a?(String) && key.match?(/\A[^\[\]]+\[.*\]\z/) &&
+          (value.is_a?(String) || value.nil?)
+      end
+      result = plain.to_h do |key, value|
+        [key, expand_bracketed_query_value(value)]
+      end
+      return result if bracketed.empty?
+
+      query = bracketed.map do |key, value|
+        encoded_key = Addressable::URI.encode_component(key.dup, Addressable::URI::CharacterClasses::UNRESERVED)
+        if value.nil?
+          encoded_key
+        else
+          encoded_value = Addressable::URI.encode_component(value.dup, Addressable::URI::CharacterClasses::UNRESERVED)
+          "#{encoded_key}=#{encoded_value}"
+        end
+      end.join("&")
+      parsed = WebMock::Util::QueryMapper.query_to_values(query, notation: :subscript) || {}
+      deep_merge_query_values(result, parsed)
+    end
+
+    def expand_bracketed_query_value(value)
+      case value
+      when Hash then expand_bracketed_query_keys(value)
+      when Array then value.map { |element| expand_bracketed_query_value(element) }
+      else value
+      end
+    end
+
+    def deep_merge_query_values(left, right)
+      return right unless left.is_a?(Hash) && right.is_a?(Hash)
+
+      left.merge(right) do |_key, old_value, new_value|
+        if old_value.is_a?(Hash) && new_value.is_a?(Hash)
+          deep_merge_query_values(old_value, new_value)
+        elsif old_value.is_a?(Array) && new_value.is_a?(Array)
+          merged = old_value.dup
+          new_value.each_with_index do |element, index|
+            merged[index] = if merged[index].is_a?(Hash) && element.is_a?(Hash)
+              deep_merge_query_values(merged[index], element)
+            else
+              element
+            end
+          end
+          merged
+        else
+          new_value
+        end
+      end
     end
   end
 
