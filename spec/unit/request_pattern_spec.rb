@@ -341,6 +341,21 @@ describe WebMock::RequestPattern do
         expect(WebMock::RequestPattern.new(:get, /.*example.*/, query: pattern_query)).to match(signature)
       end
 
+      it "should match indexed query params given as bracketed hash keys" do
+        signature = WebMock::RequestSignature.new(:get, "www.example.com/call.cgi?street%5B0%5D=foo&street%5B1%5D=bar&title=Dog+Walker")
+        query = {"street[0]" => "foo", "street[1]" => "bar", "title" => "Dog Walker"}
+        expect(WebMock::RequestPattern.new(:get, "www.example.com/call.cgi", query: query)).to match(signature)
+        expect(WebMock::RequestPattern.new(:get, /.*example.*/, query: query)).to match(signature)
+        expect(WebMock::RequestPattern.new(:get, "www.example.com/call.cgi",
+          query: {"street[0]" => "foo", "street[1]" => "baz", "title" => "Dog Walker"})).not_to match(signature)
+      end
+
+      it "should match nested bracketed query hash keys" do
+        signature = WebMock::RequestSignature.new(:get, "www.example.com/?a[b][0]=x&a[b][1]=y&a[c]=z")
+        query = {"a[b][0]" => "x", "a[b][1]" => "y", "a[c]" => "z"}
+        expect(WebMock::RequestPattern.new(:get, "www.example.com", query: query)).to match(signature)
+      end
+
       describe "when uri is described as regexp" do
         it "should match request query params declared as :any" do
           expect(WebMock::RequestPattern.new(:get, /.*example.*/, query: :any)).
