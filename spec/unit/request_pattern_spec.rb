@@ -1002,6 +1002,79 @@ describe WebMock::RequestPattern do
           expect(pattern).to match(WebMock::RequestSignature.new(:get, "www.example.com/?sort=country&sort=name"))
         end
 
+        context "with explicit indexes in the query" do
+          let(:indexed) { WebMock::RequestSignature.new(:get, "www.example.com/?street[0]=foo&street[1]=bar") }
+
+          it "matches bracketed hash keys against the indexed request" do
+            pattern = WebMock::RequestPattern.new(:get, "www.example.com",
+              query: {"street[0]" => "foo", "street[1]" => "bar"})
+            expect(pattern).to match(indexed)
+            reversed = WebMock::RequestSignature.new(:get, "www.example.com/?street[1]=bar&street[0]=foo")
+            expect(pattern).to match(reversed)
+            expect(WebMock::RequestPattern.new(:get, /example/,
+              query: {"street[0]" => "foo", "street[1]" => "bar"})).to match(indexed)
+          end
+
+          it "matches an array against the indexed request, in index order" do
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: {street: ["foo", "bar"]})).to match(indexed)
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: {street: ["bar", "foo"]})).not_to match(indexed)
+          end
+
+          it "matches hash_including with a single bracketed key partially" do
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: hash_including("street[1]" => "bar"))).to match(indexed)
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: hash_including("street[1]" => "foo"))).not_to match(indexed)
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: hash_excluding("street[1]" => "bar"))).not_to match(indexed)
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: hash_excluding("street[2]" => "bar"))).to match(indexed)
+          end
+
+          it "only matches an explicit index against that index" do
+            pattern = WebMock::RequestPattern.new(:get, "www.example.com", query: {"street[1]" => "bar"})
+            expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?street[0]=bar"))
+            expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?street[99]=bar"))
+            expect(pattern).not_to match(indexed)
+            expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?street[]=foo&street[]=bar"))
+          end
+
+          it "keeps the order of bracketless array values significant" do
+            pattern = WebMock::RequestPattern.new(:get, "www.example.com", query: {street: ["foo", "bar"]})
+            expect(pattern).to match(WebMock::RequestSignature.new(:get, "www.example.com/?street[]=foo&street[]=bar"))
+            expect(pattern).not_to match(WebMock::RequestSignature.new(:get, "www.example.com/?street[]=bar&street[]=foo"))
+          end
+
+          it "matches nested indexed parameters" do
+            request = WebMock::RequestSignature.new(:get, "www.example.com/?a[b][0]=x&a[b][1]=y&a[c]=z")
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: hash_including("a[b][1]" => "y"))).to match(request)
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: {"a[b][0]" => "x", "a[b][1]" => "y", "a[c]" => "z"})).to match(request)
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: {a: {b: ["x", "y"], c: "z"}})).to match(request)
+          end
+
+          it "matches an indexed query given as a string or in the URI" do
+            expect(WebMock::RequestPattern.new(:get, "www.example.com",
+              query: "street[1]=bar&street[0]=foo")).to match(indexed)
+            expect(WebMock::RequestPattern.new(:get, "www.example.com/?street[1]=bar&street[0]=foo"))
+              .to match(indexed)
+          end
+
+          it "does not change form body matching" do
+            request = WebMock::RequestSignature.new(:post, "www.example.com",
+              body: "street[0]=foo&street[1]=bar",
+              headers: {"Content-Type" => "application/x-www-form-urlencoded"})
+            expect(WebMock::RequestPattern.new(:post, "www.example.com",
+              body: {street: ["foo", "bar"]})).to match(request)
+            expect(WebMock::RequestPattern.new(:post, "www.example.com",
+              body: hash_including(street: ["foo", "bar"]))).to match(request)
+          end
+        end
+
         context "when using query values notation as flat array" do
           before :all do
             WebMock::Config.instance.query_values_notation = :flat_array

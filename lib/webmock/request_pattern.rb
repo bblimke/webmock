@@ -207,6 +207,13 @@ module WebMock
   class URIPattern
     include RSpecMatcherDetector
 
+    # A Hash built by expanding a bracketed key such as "street[1]".
+    # Inside hash_including or hash_excluding it matches partially, as
+    # the bracketed key names one parameter, while a nested Hash given
+    # as a Hash keeps matching exactly.
+    class BracketedHash < Hash
+    end
+
     def initialize(pattern)
       @pattern = if pattern.is_a?(Addressable::URI) \
                     || pattern.is_a?(Addressable::Template)
@@ -226,13 +233,22 @@ module WebMock
               || query_params.is_a?(WebMock::Matchers::HashExcludingMatcher)
         # Query values are always strings, so expected values such as 1 or
         # true are compared as "1" and "true", in nested matchers too.
-        WebMock::Util::ValuesStringifier.stringify_query_values(query_params)
+        values = WebMock::Util::ValuesStringifier.stringify_query_values(query_params)
+        # In subscript notation a bracketed key such as "street[1]" names
+        # the same parameter as the request query street[1]=bar, so it is
+        # expanded to the nested form the request is parsed into. Other
+        # notations keep keys as given.
+        if subscript_notation?
+          expand_bracketed_keys(values)
+        else
+          values
+        end
       elsif query_params.equal?(:any) \
               || query_params.is_a?(WebMock::Matchers::AnyArgMatcher) \
               || rSpecAnyArgMatcher?(query_params)
         WebMock::Matchers::AnyArgMatcher.new(nil)
       elsif query_params.nil? || query_params.is_a?(String)
-        sorted_query_values(WebMock::Util::QueryMapper.query_to_values(query_params, notation: Config.instance.query_values_notation))
+        sorted_query_values(WebMock::Util::QueryMapper.query_to_values(query_params, notation: Config.instance.query_values_notation, preserve_indexes: true))
       else
         raise ArgumentError, "Query should be a String, Hash, :any, nil, or a hash_including or hash_excluding matcher. Got: #{query_params.class}"
       end
@@ -309,15 +325,160 @@ module WebMock
       @pattern.inspect
     end
 
+    # The default notation, nil, is subscript.
+    def subscript_notation?
+      [nil, :subscript].include?(Config.instance.query_values_notation)
+    end
+
     def query_params_matches?(uri)
       return true if @query_params.nil?
 
       query = uri.query
       # A URI without a query has no params, which hash_excluding matches.
       query ||= "" if @query_params.is_a?(WebMock::Matchers::HashArgumentMatcher)
-      actual = WebMock::Util::QueryMapper.query_to_values(query, notation: Config.instance.query_values_notation)
-      actual = sorted_query_values(actual) if @query_params.is_a?(Array)
-      @query_params == actual
+      actual = WebMock::Util::QueryMapper.query_to_values(query, notation: Config.instance.query_values_notation, preserve_indexes: true)
+      if @query_params.is_a?(Array)
+        # Pairs of the :flat_array notation.
+        @query_params == sorted_query_values(actual)
+      else
+        query_value_matches?(@query_params, actual, false)
+      end
+    end
+
+    # Compares an expected query value with the parsed request query.
+    # An Array matches an indexed Hash, so {street: ["foo", "bar"]}
+    # matches ?street[0]=foo&street[1]=bar, in index order. The reverse
+    # does not hold: an explicit index, from "street[1]" or from
+    # {street: {"1" => "bar"}}, only matches a request that carries
+    # that index, not street[]=foo&street[]=bar. With partial, inside
+    # hash_including or hash_excluding, a BracketedHash matches a subset
+    # of the request parameters; a plain nested Hash still matches
+    # exactly, as before.
+    def query_value_matches?(expected, actual, partial)
+      case expected
+      when WebMock::Matchers::HashIncludingMatcher
+        actual.is_a?(Hash) && expected.expected.all? do |key, value|
+          actual.key?(key) && query_value_matches?(value, actual[key], true)
+        end
+      when WebMock::Matchers::HashExcludingMatcher
+        actual.is_a?(Hash) && expected.expected.all? do |key, value|
+          !actual.key?(key) || !query_value_matches?(value, actual[key], true)
+        end
+      when Hash
+        return false unless actual.is_a?(Hash)
+        if partial && expected.is_a?(BracketedHash)
+          expected.all? do |key, value|
+            actual.key?(key) && query_value_matches?(value, actual[key], true)
+          end
+        else
+          expected.size == actual.size && expected.all? do |key, value|
+            actual.key?(key) && query_value_matches?(value, actual[key], false)
+          end
+        end
+      when Array
+        actual_values = if actual.is_a?(Array)
+          actual
+        elsif WebMock::Util::QueryMapper.indexed_hash?(actual)
+          WebMock::Util::QueryMapper.indexed_values(actual)
+        else
+          return false
+        end
+        expected.size == actual_values.size &&
+          expected.zip(actual_values).all? { |e, a| query_value_matches?(e, a, false) }
+      else
+        begin
+          expected === actual
+        rescue NoMethodError => e
+          raise unless e.name == :===
+          # A BasicObject value has no ===. It used to be compared by
+          # its string form when the query was folded into the URI.
+          actual.is_a?(String) && expected.to_s == actual
+        end
+      end
+    end
+
+    # Expands bracketed keys in an expected query Hash or matcher, so
+    # {"street[0]" => "foo", "street[1]" => "bar"} becomes
+    # {"street" => {"0" => "foo", "1" => "bar"}}, deep-merging with
+    # plain keys for the same parameter.
+    def expand_bracketed_keys(value)
+      case value
+      when Hash
+        value.each_with_object({}) do |(key, val), expanded|
+          val = expand_bracketed_keys(val)
+          if (pair = bracketed_key_pair(key, val))
+            merge_query_value!(expanded, pair[0], pair[1])
+          else
+            merge_query_value!(expanded, key, val)
+          end
+        end
+      when Array
+        value.map { |element| expand_bracketed_keys(element) }
+      when WebMock::Matchers::HashArgumentMatcher
+        value.dup.tap do |matcher|
+          matcher.instance_variable_set(:@expected, expand_bracketed_keys(value.expected))
+        end
+      else
+        value
+      end
+    end
+
+    # The base name and nested value of a bracketed key, or nil when the
+    # key has no brackets. "a[]" appends to an Array, as in a query.
+    def bracketed_key_pair(key, value)
+      return unless key.is_a?(String)
+      match = key.match(/\A([^\[\]]+)((?:\[[^\[\]]*\])+)\z/)
+      return unless match
+      segments = match[2].scan(/\[([^\[\]]*)\]/).flatten
+      nested = segments.reverse.inject(value) do |val, segment|
+        segment.empty? ? [val] : BracketedHash[segment => val]
+      end
+      [match[1], nested]
+    end
+
+    def merge_query_value!(hash, key, value)
+      hash[key] = hash.key?(key) ? merge_query_values(hash[key], value) : value
+    end
+
+    # Deep-merges two expected values for the same parameter. An Array
+    # and an indexed Hash merge by index; anything else is replaced by
+    # the later value, as with Hash#merge.
+    def merge_query_values(earlier, later)
+      if earlier.is_a?(Hash) && later.is_a?(Hash)
+        merged = (earlier.is_a?(BracketedHash) || later.is_a?(BracketedHash)) ? BracketedHash.new : {}
+        earlier.each { |key, value| merge_query_value!(merged, key, value) }
+        later.each { |key, value| merge_query_value!(merged, key, value) }
+        merged
+      elsif earlier.is_a?(Array) && later.is_a?(Array)
+        earlier + later
+      elsif earlier.is_a?(Array) && WebMock::Util::QueryMapper.indexed_hash?(later)
+        merge_query_values(indexed_hash_for(earlier), later)
+      elsif WebMock::Util::QueryMapper.indexed_hash?(earlier) && later.is_a?(Array)
+        merge_query_values(earlier, indexed_hash_for(later))
+      else
+        later
+      end
+    end
+
+    def indexed_hash_for(array)
+      array.each_with_index.with_object(BracketedHash.new) do |(value, index), hash|
+        hash[index.to_s] = value
+      end
+    end
+
+    # Whether an expected query holds an Array or an indexed Hash, which
+    # a URI string cannot describe without choosing between street[]=
+    # and street[0]=, so such a query is compared as values instead of
+    # being folded into the URI.
+    def array_or_indexed_query?(value)
+      case value
+      when Array then true
+      when Hash
+        WebMock::Util::QueryMapper.indexed_hash?(value) ||
+          value.each_value.any? { |val| array_or_indexed_query?(val) }
+      else
+        false
+      end
     end
 
     # With :flat_array the values are pairs in the order given, so both
@@ -461,8 +622,13 @@ module WebMock
       earlier = @query_params if @query_params.is_a?(Hash)
       super
       if @query_params.is_a?(Hash) || @query_params.is_a?(String)
-        query_hash = (WebMock::Util::QueryMapper.query_to_values(@pattern.query, notation: Config.instance.query_values_notation) || {}).merge(earlier || {}).merge(@query_params)
-        if WebMock::Util::ValuesStringifier.includes_query_matcher?(query_hash)
+        query_hash = {}
+        [WebMock::Util::QueryMapper.query_to_values(@pattern.query, notation: Config.instance.query_values_notation, preserve_indexes: true) || {},
+         earlier || {}, @query_params].each do |values|
+          values.each { |key, value| merge_query_value!(query_hash, key, value) }
+        end
+        if WebMock::Util::ValuesStringifier.includes_query_matcher?(query_hash) ||
+            (subscript_notation? && array_or_indexed_query?(query_hash))
           # A matcher can't be written into the URI, so the whole query is
           # compared on its own.
           @pattern.query = nil

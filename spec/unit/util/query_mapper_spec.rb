@@ -150,6 +150,20 @@ describe WebMock::Util::QueryMapper do
       expect(subject.query_to_values("a[01]=x&a[1]=y")['a']).to eq(["x", "y"])
     end
 
+    it "keeps explicit indexes as hash keys with preserve_indexes" do
+      expect(subject.query_to_values("street[0]=foo&street[1]=bar", preserve_indexes: true))
+        .to eq({"street" => {"0" => "foo", "1" => "bar"}})
+      expect(subject.query_to_values("a[b][1]=y&a[b][0]=x", preserve_indexes: true))
+        .to eq({"a" => {"b" => {"1" => "y", "0" => "x"}}})
+      expect(subject.query_to_values("street[]=foo&street[]=bar", preserve_indexes: true))
+        .to eq({"street" => ["foo", "bar"]})
+    end
+
+    it "still collapses explicit indexes to an array without preserve_indexes" do
+      expect(subject.query_to_values("street[0]=foo&street[1]=bar"))
+        .to eq({"street" => ["foo", "bar"]})
+    end
+
     it "should keep a hash when a key only has digits on one of its lines" do
       hsh = subject.query_to_values("a[x%0A1]=foo&a[2]=bar")
       expect(hsh['a']).to eq({"x\n1" => "foo", "2" => "bar"})
@@ -247,6 +261,18 @@ describe WebMock::Util::QueryMapper do
   it 'converts arrays nested in several hashes of an array, vice versa' do
     values = {"a" => [{"b" => [{"c" => "1"}]}, {"b" => [{"c" => "2"}, {"c" => "3"}]}]}
     expect(subject.query_to_values(subject.values_to_query(values))).to eq values
+  end
+
+  it 'round-trips explicit indexes with preserve_indexes' do
+    values = {"street" => {"0" => "foo", "1" => "bar"}}
+    query = subject.values_to_query(values)
+    expect(query).to eq("street%5B0%5D=foo&street%5B1%5D=bar")
+    expect(subject.query_to_values(query, preserve_indexes: true)).to eq(values)
+  end
+
+  it 'keeps the order of array values instead of sorting by value' do
+    expect(subject.values_to_query({"street" => ["bar", "foo"]}))
+      .to eq("street%5B%5D=bar&street%5B%5D=foo")
   end
 
   it 'converts an empty array to ?' do

@@ -67,11 +67,16 @@ module WebMock::Util
       end
 
       def normalize_query_hash(query_hash, empty_accumulator, options)
+        # Explicit indexes, as in street[0]=foo, are kept as hash keys only
+        # when the caller asks for it. Query matching does, so the indexes
+        # survive normalisation; form body matching keeps the historical
+        # array, so existing body stubs are unaffected.
+        preserve_indexes = options[:notation] == :subscript && options[:preserve_indexes]
         query_hash.inject(empty_accumulator.dup) do |accumulator, (key, value)|
           if options[:notation] == :flat_array
             accumulator << [key, value]
           else
-            accumulator[key] = dehash_value(value)
+            accumulator[key] = dehash_value(value, preserve_indexes)
           end
           accumulator
         end
@@ -213,48 +218,43 @@ module WebMock::Util
         options[:notation] ||= :subscript
         return if new_query_values.nil?
 
+        flattened = false
         unless new_query_values.is_a?(Array)
           unless new_query_values.respond_to?(:to_hash)
             raise TypeError,
                   "Can't convert #{new_query_values.class} into Hash."
           end
           new_query_values = new_query_values.to_hash
-          new_query_values = new_query_values.inject([]) do |object, (key, value)|
-            key = key.to_s if key.is_a?(::Symbol) || key.nil?
-            if value.is_a?(Array) && value.empty?
-              object << [key.to_s + '[]']
-            elsif value.is_a?(Array)
-              value.each { |v| object << [key.to_s + '[]', v] }
-            elsif value.is_a?(Hash)
-              value.each { |k, v| object << ["#{key.to_s.b}[#{k.to_s.b}]", v]}
-            else
-              object << [key.to_s, value]
-            end
-            object
-          end
-          # Useful default for OAuth and caching.
-          # Only to be used for non-Array inputs. Arrays should preserve order.
-          begin
-            new_query_values = new_query_values.sort # may raise for non-comparable values
-          rescue NoMethodError, ArgumentError
-            # sort by key only and keep the order of values with the same key
-            new_query_values = new_query_values.each_with_index.sort_by { |(key, _), index| [key, index] }.map(&:first)
-          end
+          # Flatten nested Hashes and Arrays into pairs, so an Array
+          # serialises with [] and an indexed Hash with its indexes, at
+          # any depth, instead of an Array nested in a Hash gaining
+          # explicit indexes it never had. Hash keys are sorted at each
+          # level, a useful default for OAuth and caching, while Array
+          # order is preserved, so street[]=bar&street[]=foo stays in
+          # that order rather than being sorted by value.
+          flattened = true
+          new_query_values = new_query_values
+            .sort_by { |key, _| natural_key(key.to_s) }
+            .flat_map { |key, value| query_pairs(key.to_s, value) }
         end
 
         buffer = ''.dup
         new_query_values.each do |parent, value|
-          encoded_parent = ::Addressable::URI.encode_component(
+          encoded_parent = if flattened
+            encode_query_key(parent)
+          else
+            ::Addressable::URI.encode_component(
               parent.dup, ::Addressable::URI::CharacterClasses::UNRESERVED
-          )
+            )
+          end
           buffer << "#{to_query(encoded_parent, value, options)}&"
         end
         buffer.chop
       end
 
-      def dehash(hash)
-        hash.transform_values! { |value| dehash_value(value) }
-        if hash != {} && hash.keys.all? { |key| key =~ /\A\d+\z/ }
+      def dehash(hash, preserve_indexes = false)
+        hash.transform_values! { |value| dehash_value(value, preserve_indexes) }
+        if !preserve_indexes && hash != {} && hash.keys.all? { |key| key =~ /\A\d+\z/ }
           # By number, then by text, so "01" and "1" keep a fixed order
           hash.sort_by { |key, _| [key.to_i, key] }.map(&:last)
         else
@@ -264,12 +264,64 @@ module WebMock::Util
 
       # A query such as a[][b][0][c]=1 produces an array whose element holds
       # {"0" => ...}, so the numeric keys have to be collapsed inside arrays too.
-      def dehash_value(value)
+      def dehash_value(value, preserve_indexes = false)
         case value
-        when ::Hash  then dehash(value)
-        when ::Array then value.map { |element| dehash_value(element) }
+        when ::Hash  then dehash(value, preserve_indexes)
+        when ::Array then value.map { |element| dehash_value(element, preserve_indexes) }
         else value
         end
+      end
+
+      # Whether a Hash holds explicit indexes, as parsed from
+      # street[0]=foo&street[1]=bar with preserve_indexes.
+      def indexed_hash?(value)
+        value.is_a?(::Hash) && !value.empty? &&
+          value.keys.all? { |key| key.is_a?(String) && key.match?(/\A\d+\z/) }
+      end
+
+      # The values of an indexed hash in index order.
+      def indexed_values(hash)
+        hash.sort_by { |key, _| [key.to_i, key] }.map(&:last)
+      end
+
+      # Sort key that orders digit runs by number, so street[2] comes
+      # before street[10] in a normalised query.
+      def natural_key(key)
+        key.to_s.b.split(/(\d+)/n).map do |part|
+          part.match?(/\A\d+\z/n) ? [1, part.to_i, part] : [0, part]
+        end
+      end
+
+      # The [key, value] pairs of a nested query value, with Hash keys
+      # in brackets and Array elements as []. An Array nested inside an
+      # Array element keeps explicit indexes, as [] at both levels
+      # would not parse back into separate elements.
+      def query_pairs(key, value, in_array_element = false)
+        case value
+        when ::Hash
+          return [[key, value]] if value.empty?
+          value.sort_by { |k, _| natural_key(k.to_s) }
+            .flat_map { |k, v| query_pairs("#{key.to_s.b}[#{k.to_s.b}]", v, in_array_element) }
+        when ::Array
+          return [[key + '[]']] if value.empty?
+          if in_array_element
+            value.each_with_index.flat_map { |element, i| query_pairs("#{key}[#{i}]", element, true) }
+          else
+            value.flat_map { |element| query_pairs(key + '[]', element, true) }
+          end
+        else
+          [[key, value]]
+        end
+      end
+
+      # Encodes a flattened key the way values_to_query always has: the
+      # name and its first bracket segment are encoded, deeper segments
+      # keep their brackets, as in one%5B%5D[foo].
+      def encode_query_key(key)
+        closing = key.index(']')
+        return ::Addressable::URI.encode_component(key.dup, ::Addressable::URI::CharacterClasses::UNRESERVED) unless closing
+        encoded = ::Addressable::URI.encode_component(key[0..closing].dup, ::Addressable::URI::CharacterClasses::UNRESERVED)
+        encoded + key[(closing + 1)..]
       end
 
       ##
@@ -295,7 +347,7 @@ module WebMock::Util
               val
             ]
           end
-          value.sort!
+          value = value.sort_by { |key, _| natural_key(key) }
           buffer = ''.dup
           value.each do |key, val|
             new_parent = options[:notation] != :flat_array ? "#{parent}[#{key}]" : parent

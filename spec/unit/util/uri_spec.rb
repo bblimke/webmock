@@ -270,6 +270,16 @@ describe WebMock::Util::URI do
       expect(WebMock::Util::QueryMapper.query_to_values(uri.query)).to eq({"load"=>{"include"=>[{"staff"=>"email"},"business_name"]}})
     end
 
+    it "preserves explicit indexes when normalising a query" do
+      uri = WebMock::Util::URI.normalize_uri("http://www.example.com/path?street[1]=bar&street[0]=foo")
+      expect(uri.query).to eq("street%5B0%5D=foo&street%5B1%5D=bar")
+    end
+
+    it "preserves the order of array values when normalising a query" do
+      uri = WebMock::Util::URI.normalize_uri("http://www.example.com/path?street[]=bar&street[]=foo")
+      expect(uri.query).to eq("street%5B%5D=bar&street%5B%5D=foo")
+    end
+
     it "preserves missing, empty and escaped values of the same key" do
       uri = WebMock::Util::URI.normalize_uri("http://example.com/?a&%61=&a=x%26y")
       expect(uri.query).to eq("a&a=&a=x%26y")
