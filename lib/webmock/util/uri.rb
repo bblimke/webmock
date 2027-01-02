@@ -19,7 +19,7 @@ module WebMock
         by_notation[notation] = Hash.new do |hash, uri|
           normalized_uri = WebMock::Util::URI.heuristic_parse(uri)
           if normalized_uri.query_values
-            sorted_query_values = sort_query_values(WebMock::Util::QueryMapper.query_to_values(normalized_uri.query, notation: notation) || {})
+            sorted_query_values = sort_query_values(WebMock::Util::QueryMapper.query_to_values(normalized_uri.query, notation: notation, preserve_indexes: true) || {})
             normalized_uri.query = WebMock::Util::QueryMapper.values_to_query(sorted_query_values, notation: notation)
           end
           normalized_uri = normalized_uri.normalize #normalize! is slower

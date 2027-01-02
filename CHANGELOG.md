@@ -24,6 +24,10 @@ Check any `allow:` and `disallow:` rules that match these URLs. For example, a r
 
 In 6.0, moving `page` before `items` in a stub could make it miss the same request. In 7.0, either order matches. The order of the items themselves still matters. If you have two stubs that differ only in where you wrote `page`, both can now match and the one you declared last supplies the response.
 
+### Does a request use indexed query parameters, such as `?street[0]=foo&street[1]=bar`?
+
+In 6.0, WebMock recorded that request as `?street[]=bar&street[]=foo`: the indexes were dropped and the values sorted, so a stub or assertion naming `street[1]` could not match, and one naming the array could match values in the wrong order. In 7.0 the indexes are preserved. Both `with(query: {"street[0]" => "foo", "street[1]" => "bar"})` and `with(query: {street: ["foo", "bar"]})` match that request, and `hash_including("street[1]" => "bar")` matches it partially. The order of `street[]=` values now matters too. Form body matching is unchanged. If you use VCR, cassettes recorded with indexed parameters may need re-recording, as the recorded URL keeps its indexes.
+
 ### Do you use `at_most_times` or `at_least_times` in a negative request assertion?
 
 In 6.0, `expect(a_request(:get, url)).not_to have_been_made.at_most_times(1)` passed when your app made zero matching requests. In 7.0 it passes only when your app makes two or more. If you meant “my app should never call this URL,” drop the count and use `expect(a_request(:get, url)).not_to have_been_made`.
